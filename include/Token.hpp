@@ -13,29 +13,33 @@
 enum TokenType {
     LOGIN,       ///< 登录指令
     LOGOUT,      ///< 登出指令
-    REGISTER,    ///< 注册指令
     PASSWD,      ///< 修改密码指令
-    USERADD,     ///< 添加用户指令
-    DELETEUSER,  ///< 删除用户指令
-    ISBN,        ///< ISBN 类型
-    NAME,        ///< 书名类型
-    AUTHOR,      ///< 作者类型
-    KEYWORD,     ///< 关键词类型
-    PRICE,       ///< 价格类型
-    STOCK,       ///< 库存类型
+   
     SHOW,        ///< 显示指令
-    BUY,         ///< 购买指令
-    SELECT,      ///< 选中书籍指令
+    SELECT,      ///< 选中指令
     MODIFY,      ///< 修改指令
-    IMPORT,      ///< 进货指令
-    REPORT,      ///< 报表指令
-    LOG,         ///< 日志指令
-    FINANCE,     ///< 财务指令
-    EMPLOYEE,    ///< 员工管理指令
+
+    // 卷宗字段
+    CASE_ID,
+    CLIENT,
+    COUNTERPART,
+    THIRD_PARTY,
+    ASSIGN_DATE,
+    JUDGE_DATE,
+    TIMENODE,
+    IS_CLOSED,
+   
     TEXT,        ///< 文本类型
     EXIT,        ///< 退出指令
     BLANK,       ///< 空白类型
 };
+
+/**
+ * @brief 将关键字字符串匹配到 TokenType 枚举
+ * @param text 输入的字符串
+ * @return 匹配的 TokenType，如果未匹配返回 BLANK
+ */
+TokenType matchTokenType(const std::string &text);
 
 /**
  * @struct Token

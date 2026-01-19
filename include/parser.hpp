@@ -3,20 +3,10 @@
 #define PARSER_HPP
 
 #include <string>
-#include <unordered_map>
 #include "Token.hpp"
 
 
 class UserManager;
-class log;
-
-const std::unordered_map<std::string, TokenType> TABLE = {
-        {"su", LOGIN},        {"logout", LOGOUT},     {"register", REGISTER}, {"passwd", PASSWD},
-        {"useradd", USERADD}, {"delete", DELETEUSER}, {"quit", EXIT},         {"exit", EXIT},
-        {"show", SHOW},       {"report", REPORT},     {"finance", FINANCE},   {"employee", EMPLOYEE},
-        {"log", LOG},         {"buy", BUY},           {"select", SELECT},     {"modify", MODIFY},
-        {"import", IMPORT},   {"ISBN", ISBN},         {"name", NAME},         {"author", AUTHOR},
-        {"keyword", KEYWORD}, {"price", PRICE}}; // 构建从字符串到枚举类的一个映射
 
 class Parser
 {
@@ -73,11 +63,10 @@ public:
      * @brief 执行解析和指令处理
      * @param line 输入指令
      * @param userManager 用户管理器对象
-     * @param Log 日志对象
      *
      * 根据指令类型调用相应的用户/书籍/日志操作，
      * 并处理输入的合法性和权限验证。
      */
-    void execute(const std::string &, UserManager &, log &, bool &is_running);
+    void execute(const std::string &, UserManager &, bool &is_running);
 };
 #endif

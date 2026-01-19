@@ -2,20 +2,19 @@
 #ifndef STORAGE_HPP
 #define STORAGE_HPP
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
-#include "book.hpp"
-#include "parser.hpp"
+#include "case.hpp"
 
 
 using std::fstream;
 using std::string;
-
-class Book;
 
 /**
  * @class MemoryRiver
@@ -221,13 +220,13 @@ private:
     {
         int next_block; // 下一个块的索引，若不存在，则为-1
         int size; // 当前块存储的数据量
-        Book val[256]{};
+        Case val[256]{};
         Block() : next_block(-1), size(0) {}
     };
     std::string index_name;
     std::vector<std::pair<std::string, int>> index_pos_pair_;
     MemoryRiver<index_to_head> file; // 记录的是索引到写入头位置的映射
-    MemoryRiver<Block> book; // 记录的是书的value
+    MemoryRiver<Block> case_; // 记录的是书的value
 public:
     storage() { init(); }
 
@@ -239,7 +238,7 @@ public:
     void init()
     {
         file.initialise(StorageTraits<Tag>::index_file);
-        book.initialise(StorageTraits<Tag>::book_file);
+        case_.initialise(StorageTraits<Tag>::book_file);
         index_to_head t;
         int start = 2 * sizeof(int);
         int end = file.end();
@@ -255,7 +254,7 @@ public:
      * @brief 插入书籍到存储，维护块链和索引
      * @param value 要插入的书籍对象
      */
-    void Insert(Book value)
+    void Insert(Case value)
     {
         index_to_head t;
 
@@ -267,7 +266,7 @@ public:
                 if (!file.read(t, book_pos))
                     return;
                 Block temp;
-                if (!book.read(temp, t.head))
+                if (!case_.read(temp, t.head))
                     return;
                 int block_index = t.head;
                 while (temp.next_block != -1)
@@ -277,7 +276,7 @@ public:
                         return;
                     }
                     block_index = temp.next_block;
-                    book.read(temp, temp.next_block);
+                    case_.read(temp, temp.next_block);
                 }
                 if (insert_book(temp, value, block_index))
                     return;
@@ -287,7 +286,7 @@ public:
                     {
                         temp.val[temp.size] = value;
                         ++temp.size;
-                        book.update(temp, block_index);
+                        case_.update(temp, block_index);
                         return;
                     }
                     else
@@ -304,51 +303,51 @@ public:
         Block new_block;
         new_block.size = 1;
         new_block.val[0] = value;
-        t.head = book.write(new_block);
+        t.head = case_.write(new_block);
         int pos = file.end();
         index_pos_pair_.push_back(std::make_pair(index_name, pos));
         file.write(t);
     }
 
     /**
-     * @brief 查找书籍是否存在
-     * @param isbn 书籍 ISBN
-     * @return true 如果书籍存在
-     * @return false 如果书籍不存在
+     * @brief 查找案件是否存在
+     * @param id 案件 ID
+     * @return true 如果案件存在
+     * @return false 如果案件不存在
      */
-    bool Find(const std::string &isbn)
+    bool Find(const std::string &id)
     {
-        int book_pos = -1;
+        int case_pos = -1;
         for (int i = 0; i < index_pos_pair_.size(); i++)
         {
             if (index_pos_pair_[i].first == index_name)
             {
-                book_pos = index_pos_pair_[i].second;
+                case_pos = index_pos_pair_[i].second;
                 break;
             }
         }
 
-        if (book_pos == -1)
+        if (case_pos == -1)
         {
             return false;
         }
 
         index_to_head t;
-        if (!file.read(t, book_pos))
+        if (!file.read(t, case_pos))
         {
             return false;
         }
 
         Block temp;
-        book.read(temp, t.head);
+        case_.read(temp, t.head);
 
         while (true)
         {
             if (temp.size != 0)
             {
-                // 使用 std::lower_bound 查找 ISBN
-                Book *pos = std::lower_bound(temp.val, temp.val + temp.size, Book(isbn));
-                if (pos != temp.val + temp.size && *pos == Book(isbn))
+                // 使用 std::lower_bound 查找 ID
+                Case *pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
+                if (pos != temp.val + temp.size && *pos == Case(id))
                 {
                     return true;
                 }
@@ -356,7 +355,7 @@ public:
             if (temp.next_block == -1) // 已经是最后一个 block
                 break;
 
-            book.read(temp, temp.next_block); // 继续读取下一个 block
+            case_.read(temp, temp.next_block); // 继续读取下一个 block
         }
 
         // 遍历完 block 都没找到
@@ -365,44 +364,44 @@ public:
 
 
     /**
-     * @brief 根据 ISBN 返回书籍副本
-     * @param isbn 书籍 ISBN
-     * @return Book 返回书籍对象，如果不存在返回默认 Book
+     * @brief 根据 ID 返回案件副本
+     * @param id 案件 ID
+     * @return Case 返回案件对象，如果不存在返回默认 Case
      */
-    Book Copy(const std::string &isbn)
+    Case Copy(const std::string &id)
     {
-        int book_pos = 0;
+        int case_pos = 0;
         bool is_exist = false;
         for (int i = 0; i < index_pos_pair_.size(); i++)
         {
             if (index_pos_pair_[i].first == index_name)
             {
                 is_exist = true;
-                book_pos = index_pos_pair_[i].second;
+                case_pos = index_pos_pair_[i].second;
                 break;
             }
         }
         if (!is_exist)
         {
-            return Book();
+            return Case();
         }
 
         index_to_head t;
-        if (!file.read(t, book_pos))
+        if (!file.read(t, case_pos))
         {
-            return Book();
+            return Case();
         }
 
         Block temp;
 
-        book.read(temp, t.head);
+        case_.read(temp, t.head);
 
         while (temp.next_block != -1)
         {
-            Book *pos = std::lower_bound(temp.val, temp.val + temp.size, Book(isbn));
-            if (pos == temp.val + temp.size || !(*pos == Book(isbn)))
+            Case *pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
+            if (pos == temp.val + temp.size || !(*pos == Case(id)))
             {
-                book.read(temp, temp.next_block);
+                case_.read(temp, temp.next_block);
             }
             else
             {
@@ -410,10 +409,10 @@ public:
             }
         }
 
-        Book *pos = std::lower_bound(temp.val, temp.val + temp.size, Book(isbn));
-        if (pos == temp.val + temp.size || !(*pos == Book(isbn)))
+        Case *pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
+        if (pos == temp.val + temp.size || !(*pos == Case(id)))
         {
-            return Book();
+            return Case();
         }
         else
         {
@@ -422,18 +421,18 @@ public:
     }
 
     /**
-     * @brief 输出当前索引下的所有书籍信息
+     * @brief 输出当前索引下的所有案件信息
      */
     void Show()
     {
-        int book_pos = 0;
+        int case_pos = 0;
         bool is_exist = false;
         for (int i = 0; i < index_pos_pair_.size(); i++)
         {
             if (index_pos_pair_[i].first == index_name)
             {
                 is_exist = true;
-                book_pos = index_pos_pair_[i].second;
+                case_pos = index_pos_pair_[i].second;
                 break;
             }
         }
@@ -444,7 +443,7 @@ public:
         }
 
         index_to_head t;
-        if (!file.read(t, book_pos))
+        if (!file.read(t, case_pos))
         {
             std::cout << "\n";
             return;
@@ -454,7 +453,7 @@ public:
 
         Block temp;
 
-        book.read(temp, t.head);
+        case_.read(temp, t.head);
 
         while (temp.next_block != -1)
         {
@@ -466,7 +465,7 @@ public:
                     std::cout << temp.val[i];
                 }
             }
-            book.read(temp, temp.next_block);
+            case_.read(temp, temp.next_block);
         }
 
         if (temp.size != 0)
@@ -486,19 +485,19 @@ public:
     }
 
     /**
-     * @brief 输出指定 ISBN 的书籍信息
-     * @param isbn 书籍 ISBN
+     * @brief 输出指定 id 的案件信息
+     * @param id 案件 ID
      */
-    void SearchIsbn(const std::string &isbn)
+    void SearchId(const std::string &id)
     {
-        int book_pos = 0;
+        int case_pos = 0;
         bool is_exist = false;
         for (int i = 0; i < index_pos_pair_.size(); i++)
         {
             if (index_pos_pair_[i].first == index_name)
             {
                 is_exist = true;
-                book_pos = index_pos_pair_[i].second;
+                case_pos = index_pos_pair_[i].second;
                 break;
             }
         }
@@ -509,7 +508,7 @@ public:
         }
 
         index_to_head t;
-        if (!file.read(t, book_pos))
+        if (!file.read(t, case_pos))
         {
             std::cout << '\n';
             return;
@@ -517,20 +516,20 @@ public:
 
         Block temp;
 
-        book.read(temp, t.head);
+        case_.read(temp, t.head);
 
         while (temp.next_block != -1)
         {
-            Book *pos;
+            Case *pos;
             if (temp.size != 0)
-                pos = std::lower_bound(temp.val, temp.val + temp.size, Book(isbn));
+                pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
             else
             {
-                book.read(temp, temp.next_block);
+                case_ .read(temp, temp.next_block);
             }
-            if (pos == temp.val + temp.size || !(*pos == Book(isbn)))
+            if (pos == temp.val + temp.size || !(*pos == Case(id)))
             {
-                book.read(temp, temp.next_block);
+                case_.read(temp, temp.next_block);
             }
             else
             {
@@ -539,15 +538,15 @@ public:
             }
         }
 
-        Book *pos;
+        Case *pos;
         if (temp.size != 0)
-            pos = std::lower_bound(temp.val, temp.val + temp.size, Book(isbn));
+            pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
         else
         {
             std::cout << '\n';
             return;
         }
-        if (pos == temp.val + temp.size || !(*pos == Book(isbn)))
+        if (pos == temp.val + temp.size || !(*pos == Case(id)))
         {
             std::cout << '\n';
             return;
@@ -563,19 +562,19 @@ public:
      * @brief 删除指定书籍，处理块合并
      * @param value 要删除的书籍对象
      */
-    void Delete(Book value)
+    void Delete(Case value)
     {
         index_to_head t;
         for (int i = 0; i < index_pos_pair_.size(); i++)
         {
             if (index_pos_pair_[i].first == index_name)
             {
-                int book_pos = index_pos_pair_[i].second;
-                if (!file.read(t, book_pos))
+                int case_pos = index_pos_pair_[i].second;
+                if (!file.read(t, case_pos))
                     return;
                 Block temp;
 
-                if (!book.read(temp, t.head))
+                if (!case_.read(temp, t.head))
                     return;
                 int block_index = t.head;
                 while (temp.next_block != -1)
@@ -583,7 +582,7 @@ public:
                     if (!delete_book(temp, value, block_index))
                     {
                         block_index = temp.next_block;
-                        book.read(temp, temp.next_block);
+                        case_.read(temp, temp.next_block);
                     }
                     else
                     {
@@ -591,7 +590,7 @@ public:
                         while (temp.next_block != -1)
                         {
 
-                            book.read(next, temp.next_block);
+                            case_.read(next, temp.next_block);
                             if (temp.size + next.size <= 256)
                                 merge(temp, block_index);
                             else
@@ -616,10 +615,10 @@ public:
      * @param pos 插入位置索引
      * @param offset 当前块在文件中的偏移
      */
-    void split(Block &block, Book val, int pos, int offset)
+    void split(Block &block, Case val, int pos, int offset)
     {
         int length = block.size + 1;
-        std::vector<Book> storage;
+        std::vector<Case> storage;
         storage.resize(length);
         storage[pos] = val;
         for (int i = 0; i < pos; i++)
@@ -627,7 +626,7 @@ public:
         for (int i = pos + 1; i < length; i++)
             storage[i] = block.val[i - 1];
         for (int i = 0; i < 256; i++)
-            block.val[i] = Book();
+            block.val[i] = Case();
 
         int left = length / 2;
         int right = length - left;
@@ -644,8 +643,8 @@ public:
         }
         int next_point = block.next_block;
         new_block.next_block = next_point;
-        block.next_block = book.write(new_block);
-        book.update(block, offset);
+        block.next_block = case_.write(new_block);
+        case_.update(block, offset);
     }
 
     /**
@@ -656,9 +655,9 @@ public:
     void merge(Block &block, int offset)
     {
         Block next_block;
-        book.read(next_block, block.next_block);
+        case_.read(next_block, block.next_block);
         int length = block.size + next_block.size;
-        std::vector<Book> storage;
+        std::vector<Case> storage;
         storage.resize(length);
         for (int i = 0; i < block.size; i++)
         {
@@ -669,7 +668,7 @@ public:
             storage[i] = next_block.val[i - block.size];
         }
         for (int i = 0; i < 256; i++)
-            block.val[i] = Book();
+            block.val[i] = Case();
 
         for (int i = 0; i < length; i++)
         {
@@ -677,7 +676,7 @@ public:
         }
         block.next_block = next_block.next_block;
         block.size = length;
-        book.update(block, offset);
+        case_.update(block, offset);
     }
 
     /**
@@ -688,9 +687,9 @@ public:
      * @return true 插入成功（包括已存在的情况）
      * @return false 插入失败
      */
-    bool insert_book(Block &temp, Book value, int block_index)
+    bool insert_book(Block &temp, Case value, int block_index)
     {
-        Book *pos = std::lower_bound(temp.val, temp.val + temp.size, value);
+        Case *pos = std::lower_bound(temp.val, temp.val + temp.size, value);
         int pos_index = pos - temp.val;
         if (pos_index < temp.size && *pos == value)
             return true;
@@ -704,7 +703,7 @@ public:
             }
             temp.val[pos_index] = value;
             ++temp.size;
-            book.update(temp, block_index);
+            case_.update(temp, block_index);
             return true;
         }
         else
@@ -723,9 +722,9 @@ public:
      * @return true 删除成功
      * @return false 未找到书籍
      */
-    bool delete_book(Block &temp, Book value, int block_index)
+    bool delete_book(Block &temp, Case value, int block_index)
     {
-        Book *pos = std::lower_bound(temp.val, temp.val + temp.size, value);
+        Case *pos = std::lower_bound(temp.val, temp.val + temp.size, value);
         if (pos == temp.val + temp.size || !(*pos == value))
         {
             return false;
@@ -737,251 +736,210 @@ public:
             {
                 temp.val[i] = temp.val[i + 1];
             }
-            temp.val[temp.size - 1] = Book();
+            temp.val[temp.size - 1] = Case();
             --temp.size;
-            book.update(temp, block_index);
+            case_.update(temp, block_index);
         }
         return true;
     }
 
 
     /**
-     * @brief 修改指定书籍的信息（ISBN、书名、作者、关键词、价格）
+     * @brief 修改指定案件的信息（ID，委托人，被委托人，第三方，委托时间，结案时间，当前时间节点，是否结案）
      *
-     * @param isbn_ 新的 ISBN，如果为空则不修改
-     * @param name_ 新书名，如果为空则不修改
-     * @param author_ 新作者，如果为空则不修改
-     * @param keywords_ 新关键词，如果为空则不修改
-     * @param price_ 新价格，如果为空则不修改
-     * @param selected_book 当前选中的书籍 ISBN
-     * @return true 修改成功
-     * @return false 修改失败（如参数超长、非法字符或 ISBN 冲突）
      */
-    static bool modify_book(std::string isbn_, std::string name_, std::string author_, std::string keywords_,
-                            std::string price_, std::string selected_book)
+    static bool modify_case(const std::string &case_id_,
+                            const std::string &client_,
+                            const std::string &counterpart_,
+                            const std::string &third_party_,
+                            const std::string &assign_date_,
+                            const std::string &judge_date_,
+                            const std::string &timenode_,
+                            const std::string &is_closed_,
+                            const std::string &selected_case_id)
     {
-        // 初始化 ISBN 存储
-        storage<IsbnTag> isbn_storage;
-
-        // 修改标志位
-        bool is_change_isbn = false, is_change_name = false, is_change_author = false, is_change_keyword = false,
-             is_change_price = false;
-
-        // 验证并标记 ISBN 是否需要修改
-        if (!isbn_.empty())
-        {
-            if (isbn_.size() > 20)
-                return false; // 超出长度限制
-            for (int i = 0; i < isbn_.size(); i++)
+        auto is_valid_token = [](const std::string &s, std::size_t max_len, bool forbid_quote) -> bool {
+            if (s.empty())
+                return false;
+            if (s.size() > max_len)
+                return false;
+            for (unsigned char ch : s)
             {
-                if (isbn_[i] < 33 || isbn_[i] > 126)
-                    return false; // 包含非法字符
+                if (ch < 33 || ch > 126)
+                    return false;
+                if (forbid_quote && ch == '"')
+                    return false;
             }
-            if (isbn_ == selected_book || isbn_storage.Find(isbn_))
+            return true;
+        };
+
+        auto parse_date = [](const std::string &s, Date &out) -> bool {
+            // 支持 yyyy-m-d 或 yyyy-mm-dd
+            if (s.empty())
+                return false;
+            int parts[3] = {0, 0, 0};
+            int part = 0;
+            int cur = 0;
+            bool has_digit = false;
+            for (std::size_t i = 0; i < s.size(); ++i)
             {
-                return false; // 新 ISBN 已存在
+                char ch = s[i];
+                if (ch == '-')
+                {
+                    if (!has_digit)
+                        return false;
+                    if (part >= 2)
+                        return false;
+                    parts[part++] = cur;
+                    cur = 0;
+                    has_digit = false;
+                    continue;
+                }
+                if (!std::isdigit(static_cast<unsigned char>(ch)))
+                    return false;
+                has_digit = true;
+                cur = cur * 10 + (ch - '0');
+                if (cur > 1000000)
+                    return false;
             }
-            is_change_isbn = true;
-        }
+            if (!has_digit)
+                return false;
+            parts[part] = cur;
+            if (part != 2)
+                return false;
 
-        // 验证书名和作者是否需要修改
-        if (!name_.empty() || !author_.empty())
-        {
-            if (name_.size() > 60 || author_.size() > 60)
-                return false; // 超出长度限制
-            for (int i = 0; i < name_.size(); i++)
-            {
-                if (name_[i] < 33 || name_[i] > 126 || name_[i] == '"')
-                    return false; // 非法字符
-            }
-            for (int i = 0; i < author_.size(); i++)
-            {
-                if (author_[i] < 33 || author_[i] > 126 || author_[i] == '"')
-                    return false; // 非法字符
-            }
-            if (!name_.empty())
-                is_change_name = true;
-            if (!author_.empty())
-                is_change_author = true;
-        }
+            int yy = parts[0], mm = parts[1], dd = parts[2];
+            if (yy < 1 || yy > 9999)
+                return false;
+            if (mm < 1 || mm > 12)
+                return false;
+            auto days_in_month = [](int y, int m) -> int {
+                static const int md[] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+                if (m == 2)
+                    return md[m] + (Date::IsRunYear(y) ? 1 : 0);
+                return md[m];
+            };
+            int lim = days_in_month(yy, mm);
+            if (dd < 1 || dd > lim)
+                return false;
 
-        // 验证价格是否合法
-        if (!price_.empty())
-        {
-            if (price_.size() > 13)
-                return false; // 超出长度限制
-            if (!Parser::isD(price_))
-                return false; // 不是小数
-            is_change_price = true;
-        }
+            out = Date(yy, mm, dd);
+            return true;
+        };
 
-        // 验证关键词是否合法
-        if (!keywords_.empty())
-        {
-            if (Book::is_keyword_invalid(keywords_))
-                return false; // 关键词不合法
-            is_change_keyword = true;
-        }
-
-        // 复制当前书籍对象
-        Book copied_book = isbn_storage.Copy(selected_book);
-        std::string original_isbn = selected_book;
-        std::string original_name = copied_book.get_book_name();
-        std::string original_author = copied_book.get_author();
-        std::vector<std::string> original_keyword = copied_book.get_keyword();
-
-        Book NewBook = copied_book;
-
-        // 从原索引中删除书籍
-        isbn_storage.Delete(copied_book);
-        storage<NameTag> ori_name_storage(original_name);
-        ori_name_storage.Delete(copied_book);
-        storage<AuthorTag> ori_author_storage(original_author);
-        ori_author_storage.Delete(copied_book);
-        for (const auto &kw: original_keyword)
-        {
-            storage<KeywordTag> kw_storage(kw);
-            kw_storage.Delete(copied_book);
-        }
-
-        // 更新书籍信息
-        if (!isbn_.empty())
-            NewBook.set_isbn(isbn_);
-        if (!name_.empty())
-            NewBook.set_book_name(name_);
-        if (!author_.empty())
-            NewBook.set_author(author_);
-        if (!keywords_.empty())
-            NewBook.set_keywords(keywords_);
-        if (!price_.empty())
-            NewBook.set_price(price_);
-
-        // 更新索引：书名索引
-        if (is_change_name)
-        {
-            storage<NameTag> new_name_storage(name_);
-            new_name_storage.Insert(NewBook);
-        }
-        else
-        {
-            ori_name_storage.Insert(NewBook);
-        }
-
-        // 更新索引：作者索引
-        if (is_change_author)
-        {
-            storage<AuthorTag> new_author_storage(author_);
-            new_author_storage.Insert(NewBook);
-        }
-        else
-        {
-            ori_author_storage.Insert(NewBook);
-        }
-
-        // 更新索引：关键词索引
-        if (is_change_keyword)
-        {
-            std::vector<std::string> new_keywords = NewBook.get_keyword();
-            for (auto &kw: new_keywords)
-            {
-                storage<KeywordTag> kw_storage(kw);
-                kw_storage.Insert(NewBook);
-            }
-        }
-        else
-        {
-            for (auto &kw: original_keyword)
-            {
-                storage<KeywordTag> kw_storage(kw);
-                kw_storage.Insert(NewBook);
-            }
-        }
-
-        // 更新 ISBN 索引
-        isbn_storage.Insert(NewBook);
-
-        return true; // 修改成功
-    }
-
-    /**
-     * @brief 购买书籍，更新库存并返回总价
-     * @param book_isbn 书籍 ISBN
-     * @param num 购买数量
-     * @param total_cost 输出参数，总价
-     * @return true 购买成功
-     * @return false 库存不足
-     */
-    bool buy_book(const std::string &book_isbn, int num, double &total_cost)
-    {
-        Book copied_book = Copy(book_isbn);
-        int stock = copied_book.get_stock();
-        double price = std::stod(copied_book.get_price());
-        if (stock < num)
+        // 必须已经 select 了一个卷宗（selected_case_id 作为“当前选中”主键）
+        if (!is_valid_token(selected_case_id, 60, true))
             return false;
-        total_cost = price * num;
-        std::cout << std::fixed << std::setprecision(2) << total_cost << '\n';
-        change_stock(book_isbn, stock - num);
+
+        // 约定：IsbnTag 作为主索引（case_id），Name/Author/Keyword 作为二级索引
+        storage<IsbnTag> primary("case_id");
+        if (!primary.Find(selected_case_id))
+            return false;
+
+        Case old_case = primary.Copy(selected_case_id);
+        const std::string old_id = old_case.get_case_id();
+        const std::string old_client = old_case.get_client();
+        const std::string old_counterpart = old_case.get_counterpart();
+        const std::string old_third = old_case.get_third_party();
+
+        // 检查 case_id 是否冲突（若要改）
+        if (!case_id_.empty())
+        {
+            if (!is_valid_token(case_id_, 60, true))
+                return false;
+            if (case_id_ != old_id && primary.Find(case_id_))
+                return false;
+        }
+        if (!client_.empty() && !is_valid_token(client_, 60, true))
+            return false;
+        if (!counterpart_.empty() && !is_valid_token(counterpart_, 60, true))
+            return false;
+        if (!third_party_.empty() && !is_valid_token(third_party_, 60, true))
+            return false;
+        if (!timenode_.empty() && !is_valid_token(timenode_, 13, true))
+            return false;
+        if (!is_closed_.empty() && !(is_closed_ == "0" || is_closed_ == "1"))
+            return false;
+
+        Date new_assign;
+        Date new_judge;
+        bool change_assign = false;
+        bool change_judge = false;
+        if (!assign_date_.empty())
+        {
+            if (!parse_date(assign_date_, new_assign))
+                return false;
+            change_assign = true;
+        }
+        if (!judge_date_.empty())
+        {
+            if (!parse_date(judge_date_, new_judge))
+                return false;
+            change_judge = true;
+        }
+
+        // 从旧索引删除
+        primary.Delete(old_case);
+        if (!old_client.empty())
+        {
+            storage<NameTag> idx(old_client);
+            idx.Delete(old_case);
+        }
+        if (!old_counterpart.empty())
+        {
+            storage<AuthorTag> idx(old_counterpart);
+            idx.Delete(old_case);
+        }
+        if (!old_third.empty())
+        {
+            storage<KeywordTag> idx(old_third);
+            idx.Delete(old_case);
+        }
+
+        // 生成新 case 并更新字段
+        Case new_case = old_case;
+        if (!case_id_.empty())
+            new_case.set_case_id(case_id_);
+        if (!client_.empty())
+            new_case.set_client(client_);
+        if (!counterpart_.empty())
+            new_case.set_counterpart(counterpart_);
+        if (!third_party_.empty())
+            new_case.set_third_party(third_party_);
+        if (change_assign)
+            new_case.set_assign_date(new_assign);
+        if (change_judge)
+            new_case.set_judge_date(new_judge);
+        if (!timenode_.empty())
+            new_case.set_timenode(timenode_);
+        if (!is_closed_.empty())
+            new_case.set_is_closed(is_closed_ == "1");
+
+        // 插入到新索引
+        const std::string new_id = new_case.get_case_id();
+        storage<IsbnTag> new_primary("case_id");
+        new_primary.Insert(new_case);
+        const std::string new_client_v = new_case.get_client();
+        const std::string new_counterpart_v = new_case.get_counterpart();
+        const std::string new_third_v = new_case.get_third_party();
+        if (!new_client_v.empty())
+        {
+            storage<NameTag> idx(new_client_v);
+            idx.Insert(new_case);
+        }
+        if (!new_counterpart_v.empty())
+        {
+            storage<AuthorTag> idx(new_counterpart_v);
+            idx.Insert(new_case);
+        }
+        if (!new_third_v.empty())
+        {
+            storage<KeywordTag> idx(new_third_v);
+            idx.Insert(new_case);
+        }
+
+        (void)new_id;
         return true;
-    }
-
-    /**
-     * @brief 增加书籍库存
-     * @param book_isbn 书籍 ISBN
-     * @param num 增加数量
-     */
-    void import_book(const std::string &book_isbn, int num)
-    {
-        Book copied_book = Copy(book_isbn);
-        int stock = copied_book.get_stock();
-        change_stock(book_isbn, stock + num);
-    }
-
-    /**
-     * @brief 修改书籍库存数量
-     * @param book_isbn 书籍 ISBN
-     * @param num 新库存数量
-     */
-    void change_stock(const std::string &book_isbn, int num)
-    {
-        Book copied_book = Copy(book_isbn);
-        int stock = copied_book.get_stock();
-
-        std::string original_isbn = book_isbn;
-        std::string original_name = copied_book.get_book_name();
-        std::string original_author = copied_book.get_author();
-        std::vector<std::string> original_keyword = copied_book.get_keyword();
-
-        Book NewBook = copied_book;
-        NewBook.set_stock(num);
-
-        storage<IsbnTag> isbn_storage;
-        isbn_storage.Delete(copied_book);
-
-        storage<NameTag> ori_name_storage(original_name);
-        ori_name_storage.Delete(copied_book);
-
-
-        storage<AuthorTag> ori_author_storage(original_author);
-        ori_author_storage.Delete(copied_book);
-
-
-        for (const auto &kw: original_keyword)
-        {
-            storage<KeywordTag> kw_storage(kw);
-            kw_storage.Delete(copied_book);
-        }
-
-        ori_name_storage.Insert(NewBook);
-
-        ori_author_storage.Insert(NewBook);
-
-        for (auto &kw: original_keyword)
-        {
-            storage<KeywordTag> kw_storage(kw);
-            kw_storage.Insert(NewBook);
-        }
-
-        isbn_storage.Insert(NewBook);
     }
 };
 

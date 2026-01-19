@@ -15,8 +15,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(SOURCES
     src/main.cpp
     src/user.cpp
-    src/book.cpp
-    src/log.cpp
+    src/case.cpp
+    src/date.cpp
     src/parser.cpp
     src/Token.cpp
 )

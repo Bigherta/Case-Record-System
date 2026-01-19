@@ -1,107 +1,69 @@
 #include "../include/user.hpp"
-#include <cassert>
+
 #include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
+namespace {
+int root_pos() {
+    return 2 * static_cast<int>(sizeof(int));
+}
+
+std::string &selected_case_id_singleton() {
+    static std::string selected;
+    return selected;
+}
+} // namespace
+
 UserManager::UserManager()
 {
     userDatabase.initialise("userData");
-    // 初始化时保证存在默认管理员账户 root
-    if (count("root") == -1)
+    // 初始化时保证存在默认管理员账户 root（单用户模型）
+    if (!count())
     {
-        user admin("root", "root", "sjtu", 7);
+        user admin("88888888", 7);
         userDatabase.write(admin);
     }
 }
 
-// 检查用户是否存在，返回其在数据库中的位置(不存在返回-1)
-int UserManager::count(const std::string &userID_)
+bool UserManager::count()
 {
-    int start_index = 2 * sizeof(int);
-    user temp{};
-    int user_data_end = userDatabase.end();
-    while (start_index + sizeof(user) <= user_data_end)
-    {
-        userDatabase.read(temp, start_index);
-        if (std::strcmp(temp.userID, userID_.c_str()) == 0 && temp.is_valid)
-            return start_index;
-        start_index += sizeof(user);
-    }
-    return -1;
+    return userDatabase.end() > root_pos();
 }
 
-// 检查用户是否已登录
-bool UserManager::is_log(const std::string &userID_)
-{
-    for (auto i = logstack.begin(); i != logstack.end(); i++)
-        if (i->first == userID_)
-            return true;
-    return false;
-}
 
-// 用户登录：支持密码登录或权限提升登录
+// 用户登录
 bool UserManager::login(const std::string &userID_, const std::string &password_)
 {
-    int pos = count(userID_);
-    if (pos == -1)
+    // 仅支持 root 用户（与当前 user.hpp 的单用户数据结构保持一致）
+    if (userID_ != "root")
         return false;
+
+    if (!count())
+        return false;
+
     user temp{};
-    userDatabase.read(temp, pos);
-
-    // 权限检查和密码匹配
-    // 如果密码为空，则检查当前用户权限是否高于目标用户
-    if (!password_.empty() && password_ != temp.password)
+    if (!userDatabase.read(temp, root_pos()))
         return false;
 
-    if (password_.empty() && currentUser.privilegeLevel <= temp.privilegeLevel)
+    // 只允许输入正确密码登录
+    if (password_.empty() || password_ != temp.password)
         return false;
 
-    logstack.push_back(make_pair(temp.userID, std::string()));
     currentUser = temp;
+    selected_case_id_singleton().clear();
     return true;
 }
 
-// 用户登出：弹出登录栈顶用户
+// 用户登出
 bool UserManager::logout()
 {
-    if (logstack.size() == 0 || currentUser.privilegeLevel < 1)
+    if (currentUser.privilegeLevel < 1)
         return false;
-    logstack.pop_back();
-    if (!logstack.empty())
-    {
-        int pos = count(logstack.back().first);
-        userDatabase.read(currentUser, pos);
-    }
-    else
-    {
-        currentUser = user(); // 重置为默认用户
-    }
-    return true;
-}
 
-// 注册新用户：检查用户名唯一性，设置默认权限，写入数据库
-bool UserManager::registerUser(const std::string &userID_, const std::string &password_, const std::string &username_)
-{
-    if (count(userID_) != -1)
-        return false; // 用户已存在
-    if (userID_.size() > 30 || password_.size() > 30 || username_.size() > 30)
-        return false; // 长度超限
-
-    // 检查字符合法性：只允许字母、数字、下划线
-    for (char ch: userID_)
-        if (!std::isalnum(ch) && ch != '_')
-            return false;
-    for (char ch: password_)
-        if (!std::isalnum(ch) && ch != '_')
-            return false;
-    for (char ch: username_)
-        if (ch < 33 || ch > 126) // 可打印ASCII字符
-            return false;
-
-    user newUser(userID_, username_, password_, 1);
-    userDatabase.write(newUser);
+    currentUser = user();
+    selected_case_id_singleton().clear();
     return true;
 }
 
@@ -122,12 +84,18 @@ bool UserManager::passwd(const std::string &userID_, const std::string &cur_Pass
             if (!std::isalnum(ch) && ch != '_')
                 return false;
 
-    int pos = count(userID_);
-    if (pos == -1 || currentUser.privilegeLevel < 1)
+    if (userID_ != "root")
+        return false;
+
+    if (currentUser.privilegeLevel < 1)
+        return false;
+
+    if (!count())
         return false;
 
     user temp{};
-    userDatabase.read(temp, pos);
+    if (!userDatabase.read(temp, root_pos()))
+        return false;
 
     // 权限检查：管理员可以不提供旧密码
     if (currentUser.privilegeLevel < 7 && cur_Password_.empty())
@@ -139,65 +107,26 @@ bool UserManager::passwd(const std::string &userID_, const std::string &cur_Pass
             return false;
         
     std::snprintf(temp.password, sizeof(temp.password), "%s", new_Password_.c_str());
-    userDatabase.update(temp, pos);
-    return true;
-}
-
-// 添加新用户
-bool UserManager::useradd(const std::string &userID_, const std::string &password_, int privilegeLevel_,
-                          const std::string &username_)
-{
-    if (userID_.size() > 30 || password_.size() > 30 || username_.size() > 30)
-        return false;
-    for (char ch: userID_)
-        if (!std::isalnum(ch) && ch != '_')
-            return false;
-    for (char ch: password_)
-        if (!std::isalnum(ch) && ch != '_')
-            return false;
-    for (char ch: username_)
-        if (ch < 33 || ch > 126)
-            return false;
-
-    // 权限与重复检查
-    if (privilegeLevel_ >= currentUser.privilegeLevel || count(userID_) != -1 || currentUser.privilegeLevel < 3)
-        return false;
-
-    user newUser(userID_, username_, password_, privilegeLevel_);
-    userDatabase.write(newUser);
-    return true;
-}
-
-// 删除用户
-bool UserManager::deleteUser(const std::string &userID_)
-{
-    int pos = count(userID_);
-    if (pos == -1 || is_log(userID_) || currentUser.privilegeLevel < 7)
-        return false;
-    user temp{};
-    userDatabase.read(temp, pos);
-    temp.is_valid = false;
-    userDatabase.update(temp, pos);
+    userDatabase.update(temp, root_pos());
+    std::snprintf(currentUser.password, sizeof(currentUser.password), "%s", new_Password_.c_str());
     return true;
 }
 
 // 获取当前登录用户
 user &UserManager::getCurrentUser() { return currentUser; }
 
-bool UserManager::is_valid_to_getSelectedbook()
+std::string &UserManager::getSelectedCaseId()
 {
-    return !(logstack.empty());
+    return selected_case_id_singleton();
 }
 
-// 获取当前操作的选中书籍 ISBN
-std::string &UserManager::getSelectedbook()
+bool UserManager::is_valid_to_getSelectedCaseId()
 {
-    return logstack.back().second;
+    return currentUser.privilegeLevel >= 1;
 }
 
-// 退出时清空登录栈
 void UserManager::exit()
 {
-    logstack.clear();
     currentUser = user();
+    selected_case_id_singleton().clear();
 }

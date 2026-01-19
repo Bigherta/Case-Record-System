@@ -1,18 +1,12 @@
 #include "../include/parser.hpp"
 #include <cctype>
 #include <iostream>
-#include "../include/log.hpp"
 #include "../include/user.hpp"
 
 // 将字符串匹配成对应的枚举类
 TokenType Parser::matchkeyword(const std::string &text) const
 {
-    auto it = TABLE.find(text);
-    if (it != TABLE.end())
-    {
-        return it->second;
-    }
-    return BLANK;
+    return matchTokenType(text);
 }
 
 // 解析一行源码，将输入行分割成tokens
@@ -142,9 +136,9 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
         case LOGIN: {
             // 登录命令：login [User-ID] [Password]
             // 权限：无
-            // 参数：User-ID, Password (可选，如果当前用户权限更高)
+            // 参数：User-ID, Password（必须提供且需正确）
 
-            if (tokens_.size() > 3 || tokens_.size() < 2)
+            if (tokens_.size() != 3)
             {
                 std::cout << "Invalid\n";
                 break;
@@ -154,15 +148,14 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
 
             userID_ = tokens_.get()->text;
 
-            if (tokens_.peek() != nullptr)
-                password_ = tokens_.get()->text;
+            password_ = tokens_.get()->text;
 
             if (!userManager.login(userID_, password_))
             {
                 std::cout << "Invalid\n";
                 break;
             }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
         case LOGOUT: {
@@ -176,7 +169,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 break;
             }
             int cur_privilege = userManager.getCurrentUser().privilegeLevel;
-            std::string cur_name = userManager.getCurrentUser().username;
+            std::string cur_name = "root";
             if (!userManager.logout())
             {
                 std::cout << "Invalid\n";
@@ -187,30 +180,8 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
         }
 
         case REGISTER: {
-            // 注册命令：register [User-ID] [Password] [Username]
-            // 权限：无
-            // 参数：User-ID, Password, Username
-
-            if (tokens_.size() != 4)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            std::string userID_, password_, username_;
-
-            userID_ = tokens_.get()->text;
-
-            password_ = tokens_.get()->text;
-
-            username_ = tokens_.get()->text;
-
-            if (!userManager.registerUser(userID_, password_, username_))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            // 当前用户系统仅支持 login / logout / passwd
+            std::cout << "Invalid\n";
             break;
         }
 
@@ -252,73 +223,18 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 break;
             }
 
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
 
         case USERADD: {
-            // 添加用户命令：useradd [User-ID] [Password] [Privilege] [Username]
-            // 权限：3+
-            // 参数：User-ID, Password, Privilege (1或3), Username
-
-            if (tokens_.size() != 5 || userManager.getCurrentUser().privilegeLevel < 3)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            std::string userID_, password_, username_;
-
-            userID_ = tokens_.get()->text;
-
-            password_ = tokens_.get()->text;
-
-            std::string temp_text = tokens_.get()->text;
-
-            if (temp_text.size() != 1)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            else if (temp_text[0] != '1' && temp_text[0] != '3')
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            privilegeLevel_ = std::stoi(temp_text);
-
-            username_ = tokens_.get()->text;
-
-            if (!userManager.useradd(userID_, password_, privilegeLevel_, username_))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            // 当前用户系统仅支持 login / logout / passwd
+            std::cout << "Invalid\n";
             break;
         }
         case DELETEUSER: {
-            // 删除用户命令：delete [User-ID]
-            // 权限：7
-            // 参数：User-ID
-
-            if (tokens_.size() != 2 || userManager.getCurrentUser().privilegeLevel < 7)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            std::string userID_;
-
-            userID_ = tokens_.get()->text;
-
-            if (!userManager.deleteUser(userID_))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            // 当前用户系统仅支持 login / logout / passwd
+            std::cout << "Invalid\n";
             break;
         }
 
@@ -338,8 +254,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 }
                 storage<IsbnTag> storage_;
                 storage_.Show();
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username,
-                                  cmd);
+                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
                 break;
             }
             if (tokens_.peek() == nullptr)
@@ -382,8 +297,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                         break;
                     }
                 }
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username,
-                                  showType);
+                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", showType);
             }
             else
             {
@@ -514,8 +428,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                     break;
                 }
 
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username,
-                                  cmd);
+                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             }
             break;
         }
@@ -553,7 +466,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 break;
             }
             Log.add_trading(total_cost, 0);
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
         case SELECT: {
@@ -590,7 +503,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
             {
                 userManager.getSelectedbook() = isbn_;
             }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
         case MODIFY: {
@@ -707,17 +620,10 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 }
                 if (!isbn.empty())
                 {
-                    auto &log_stack = userManager.get_stack();
-                    for (int i = 0; i < log_stack.size(); i++)
-                    {
-                        if (log_stack[i].second == ori_isbn)
-                        {
-                            log_stack[i].second = isbn;
-                        }
-                    }
+                    if (userManager.getSelectedbook() == ori_isbn)
+                        userManager.getSelectedbook() = isbn;
                 }
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username,
-                                  cmd);
+                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             }
             break;
         }
@@ -761,7 +667,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
             storage<IsbnTag> storage_;
             storage_.import_book(userManager.getSelectedbook(), num);
             Log.add_trading(0, total_);
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
         case REPORT: {
@@ -784,7 +690,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 std::cout << "Invalid\n";
                 break;
             }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
 
@@ -795,7 +701,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 break;
             }
             Log.Log();
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
         case EXIT: {
@@ -805,7 +711,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
                 std::cout << "Invalid\n";
                 break;
             }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, userManager.getCurrentUser().username, cmd);
+            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             userManager.exit();
             is_running = false;
             return;

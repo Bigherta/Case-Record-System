@@ -1,4 +1,3 @@
-#include "../include/log.hpp"
 #include "../include/parser.hpp"
 #include "../include/user.hpp"
 
@@ -12,7 +11,6 @@ int main()
 {
     Parser parser;           // 指令解析器
     UserManager userManager; // 用户管理器
-    log Log;                 // 日志记录器
     std::string line;        // 存储用户输入的一行指令
 
     // 循环读取标准输入的每一行
@@ -20,7 +18,7 @@ int main()
     {
         bool is_running = true;
 
-        parser.execute(line, userManager, Log, is_running); // 执行输入指令
+        parser.execute(line, userManager, is_running); // 执行输入指令
 
         if (!is_running || std::cin.eof())
         {
