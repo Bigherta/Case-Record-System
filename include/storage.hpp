@@ -1,10 +1,12 @@
 #pragma once
+#include <climits>
 #ifndef STORAGE_HPP
 #define STORAGE_HPP
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -167,16 +169,16 @@ struct index_to_head
     }
 };
 
-struct IsbnTag
+struct IdTag
 {
 };
-struct NameTag
+struct ClientTag
 {
 };
-struct AuthorTag
+struct CounterTag
 {
 };
-struct KeywordTag
+struct ThirdPartyTag
 {
 };
 
@@ -184,31 +186,31 @@ template<typename Tag>
 struct StorageTraits;
 
 template<>
-struct StorageTraits<IsbnTag>
+struct StorageTraits<IdTag>
 {
-    static constexpr const char *index_file = "isbn_index";
-    static constexpr const char *book_file = "isbn_book";
+    static constexpr const char *index_file = "id_index";
+    static constexpr const char *book_file = "id_case";
 };
 
 template<>
-struct StorageTraits<NameTag>
+struct StorageTraits<ClientTag>
 {
-    static constexpr const char *index_file = "name_index";
-    static constexpr const char *book_file = "name_book";
+    static constexpr const char *index_file = "client_index";
+    static constexpr const char *book_file = "client_case";
 };
 
 template<>
-struct StorageTraits<AuthorTag>
+struct StorageTraits<CounterTag>
 {
-    static constexpr const char *index_file = "author_index";
-    static constexpr const char *book_file = "author_book";
+    static constexpr const char *index_file = "counter_index";
+    static constexpr const char *book_file = "counter_case";
 };
 
 template<>
-struct StorageTraits<KeywordTag>
+struct StorageTraits<ThirdPartyTag>
 {
-    static constexpr const char *index_file = "keyword_index";
-    static constexpr const char *book_file = "keyword_book";
+    static constexpr const char *index_file = "third_party_index";
+    static constexpr const char *book_file = "third_party_case";
 };
 
 
@@ -233,32 +235,87 @@ public:
     storage(std::string s) : index_name(s) { init(); }
 
     /**
-     * @brief 初始化索引和书籍存储，从文件中加载现有索引
+     * @brief 初始化索引和案件存储，从文件中加载现有索引
      */
     void init()
     {
         file.initialise(StorageTraits<Tag>::index_file);
         case_.initialise(StorageTraits<Tag>::book_file);
         index_to_head t;
-        int start = 2 * sizeof(int);
+        const int recordSize = static_cast<int>(sizeof(t));
+        int start = 2 * static_cast<int>(sizeof(int));
         int end = file.end();
-        while (start + sizeof(t) <= end)
+        while (start + recordSize <= end)
         {
             file.read(t, start);
             index_pos_pair_.emplace_back(t.name, start);
-            start += sizeof(t);
+            start += recordSize;
         }
     }
 
     /**
-     * @brief 插入书籍到存储，维护块链和索引
-     * @param value 要插入的书籍对象
+     * @brief 收集当前索引下的所有案件（可按 dis_time 过滤）
+     * @param out 输出容器，追加写入
+     * @param dis_time 过滤条件：当 (系统当前日期 - judge_date) <= dis_time 时保留
+     */
+    void Collect(std::vector<Case> &out, int dis_time = INT_MAX)
+    {
+        auto now_date = []() -> Date {
+            std::time_t t = std::time(nullptr);
+            std::tm tm{};
+#ifdef _WIN32
+            localtime_s(&tm, &t);
+#else
+            localtime_r(&t, &tm);
+#endif
+            return Date(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+        }();
+
+        int case_pos = 0;
+        bool is_exist = false;
+        for (std::size_t i = 0; i < index_pos_pair_.size(); ++i)
+        {
+            if (index_pos_pair_[i].first == index_name)
+            {
+                is_exist = true;
+                case_pos = index_pos_pair_[i].second;
+                break;
+            }
+        }
+        if (!is_exist)
+            return;
+
+        index_to_head t;
+        if (!file.read(t, case_pos))
+            return;
+
+        Block temp;
+        if (!case_.read(temp, t.head))
+            return;
+
+        while (true)
+        {
+            for (int i = 0; i < temp.size; i++)
+            {
+                if ((now_date - temp.val[i].get_judge_date()) <= dis_time)
+                    out.push_back(temp.val[i]);
+            }
+            if (temp.next_block == -1)
+                break;
+            if (!case_.read(temp, temp.next_block))
+                break;
+        }
+    }
+
+    /**
+     * @brief 插入案件到存储，维护块链和索引
+     * @param value 要插入的案件对象
      */
     void Insert(Case value)
     {
         index_to_head t;
 
-        for (int i = 0; i < index_pos_pair_.size(); i++)
+        for (std::size_t i = 0; i < index_pos_pair_.size(); ++i)
         {
             if (index_pos_pair_[i].first == index_name)
             {
@@ -271,14 +328,14 @@ public:
                 int block_index = t.head;
                 while (temp.next_block != -1)
                 {
-                    if (insert_book(temp, value, block_index))
+                    if (insert_case(temp, value, block_index))
                     {
                         return;
                     }
                     block_index = temp.next_block;
                     case_.read(temp, temp.next_block);
                 }
-                if (insert_book(temp, value, block_index))
+                if (insert_case(temp, value, block_index))
                     return;
                 else
                 {
@@ -318,7 +375,7 @@ public:
     bool Find(const std::string &id)
     {
         int case_pos = -1;
-        for (int i = 0; i < index_pos_pair_.size(); i++)
+        for (std::size_t i = 0; i < index_pos_pair_.size(); ++i)
         {
             if (index_pos_pair_[i].first == index_name)
             {
@@ -372,7 +429,7 @@ public:
     {
         int case_pos = 0;
         bool is_exist = false;
-        for (int i = 0; i < index_pos_pair_.size(); i++)
+        for (std::size_t i = 0; i < index_pos_pair_.size(); ++i)
         {
             if (index_pos_pair_[i].first == index_name)
             {
@@ -423,11 +480,23 @@ public:
     /**
      * @brief 输出当前索引下的所有案件信息
      */
-    void Show()
+    void Show(int dis_time = INT_MAX)
     {
+        auto now_date = []() -> Date {
+            std::time_t t = std::time(nullptr);
+            std::tm tm{};
+#ifdef _WIN32
+            localtime_s(&tm, &t);
+#else
+            localtime_r(&t, &tm);
+#endif
+            return Date(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+        }();
+
+
         int case_pos = 0;
         bool is_exist = false;
-        for (int i = 0; i < index_pos_pair_.size(); i++)
+        for (std::size_t i = 0; i < index_pos_pair_.size(); ++i)
         {
             if (index_pos_pair_[i].first == index_name)
             {
@@ -459,10 +528,13 @@ public:
         {
             if (temp.size != 0)
             {
-                is_empty = false;
                 for (int i = 0; i < temp.size; i++)
                 {
-                    std::cout << temp.val[i];
+                    if ((now_date - temp.val[i].get_judge_date()) <= dis_time)
+                    {
+                        is_empty = false;
+                        std::cout << temp.val[i];
+                    }
                 }
             }
             case_.read(temp, temp.next_block);
@@ -470,12 +542,14 @@ public:
 
         if (temp.size != 0)
         {
-            is_empty = false;
             for (int i = 0; i < temp.size; i++)
             {
-                std::cout << temp.val[i];
+                if ((now_date - temp.val[i].get_judge_date()) <= dis_time)
+                {
+                    is_empty = false;
+                    std::cout << temp.val[i];
+                }
             }
-            return;
         }
         if (is_empty)
         {
@@ -492,7 +566,7 @@ public:
     {
         int case_pos = 0;
         bool is_exist = false;
-        for (int i = 0; i < index_pos_pair_.size(); i++)
+        for (std::size_t i = 0; i < index_pos_pair_.size(); ++i)
         {
             if (index_pos_pair_[i].first == index_name)
             {
@@ -525,7 +599,7 @@ public:
                 pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
             else
             {
-                case_ .read(temp, temp.next_block);
+                case_.read(temp, temp.next_block);
             }
             if (pos == temp.val + temp.size || !(*pos == Case(id)))
             {
@@ -565,7 +639,7 @@ public:
     void Delete(Case value)
     {
         index_to_head t;
-        for (int i = 0; i < index_pos_pair_.size(); i++)
+        for (std::size_t i = 0; i < index_pos_pair_.size(); ++i)
         {
             if (index_pos_pair_[i].first == index_name)
             {
@@ -579,7 +653,7 @@ public:
                 int block_index = t.head;
                 while (temp.next_block != -1)
                 {
-                    if (!delete_book(temp, value, block_index))
+                    if (!delete_case(temp, value, block_index))
                     {
                         block_index = temp.next_block;
                         case_.read(temp, temp.next_block);
@@ -599,7 +673,7 @@ public:
                         return;
                     }
                 }
-                if (!delete_book(temp, value, block_index))
+                if (!delete_case(temp, value, block_index))
                 {
                     return;
                 }
@@ -680,14 +754,14 @@ public:
     }
 
     /**
-     * @brief 在块中插入书籍，处理溢出和排序
+     * @brief 在块中插入案件，处理溢出和排序
      * @param temp 当前块
-     * @param value 要插入的书籍
+     * @param value 要插入的案件
      * @param block_index 块在文件中的偏移
      * @return true 插入成功（包括已存在的情况）
      * @return false 插入失败
      */
-    bool insert_book(Block &temp, Case value, int block_index)
+    bool insert_case(Block &temp, Case value, int block_index)
     {
         Case *pos = std::lower_bound(temp.val, temp.val + temp.size, value);
         int pos_index = pos - temp.val;
@@ -715,14 +789,14 @@ public:
 
 
     /**
-     * @brief 在块中删除书籍
+     * @brief 在块中删除案件
      * @param temp 当前块
-     * @param value 要删除的书籍
+     * @param value 要删除的案件
      * @param block_index 块在文件中的偏移
      * @return true 删除成功
-     * @return false 未找到书籍
+     * @return false 未找到案件
      */
-    bool delete_book(Block &temp, Case value, int block_index)
+    bool delete_case(Block &temp, Case value, int block_index)
     {
         Case *pos = std::lower_bound(temp.val, temp.val + temp.size, value);
         if (pos == temp.val + temp.size || !(*pos == value))
@@ -748,14 +822,9 @@ public:
      * @brief 修改指定案件的信息（ID，委托人，被委托人，第三方，委托时间，结案时间，当前时间节点，是否结案）
      *
      */
-    static bool modify_case(const std::string &case_id_,
-                            const std::string &client_,
-                            const std::string &counterpart_,
-                            const std::string &third_party_,
-                            const std::string &assign_date_,
-                            const std::string &judge_date_,
-                            const std::string &timenode_,
-                            const std::string &is_closed_,
+    static bool modify_case(const std::string &case_id_, const std::string &client_, const std::string &counterpart_,
+                            const std::string &third_party_, const std::string &assign_date_,
+                            const std::string &judge_date_, const std::string &timenode_, const std::string &is_closed_,
                             const std::string &selected_case_id)
     {
         auto is_valid_token = [](const std::string &s, std::size_t max_len, bool forbid_quote) -> bool {
@@ -763,7 +832,7 @@ public:
                 return false;
             if (s.size() > max_len)
                 return false;
-            for (unsigned char ch : s)
+            for (unsigned char ch: s)
             {
                 if (ch < 33 || ch > 126)
                     return false;
@@ -831,8 +900,8 @@ public:
         if (!is_valid_token(selected_case_id, 60, true))
             return false;
 
-        // 约定：IsbnTag 作为主索引（case_id），Name/Author/Keyword 作为二级索引
-        storage<IsbnTag> primary("case_id");
+        // 约定：IdTag 作为主索引（case_id），Name/Author/Keyword 作为二级索引
+        storage<IdTag> primary("case_id");
         if (!primary.Find(selected_case_id))
             return false;
 
@@ -878,21 +947,32 @@ public:
             change_judge = true;
         }
 
+        // 三个“人名字段”最终值不能重复（按最终写入值判定；空串不参与比较）
+        const std::string final_client = client_.empty() ? old_client : client_;
+        const std::string final_counterpart = counterpart_.empty() ? old_counterpart : counterpart_;
+        const std::string final_third = third_party_.empty() ? old_third : third_party_;
+        if (!final_client.empty() && final_client == final_counterpart)
+            return false;
+        if (!final_client.empty() && final_client == final_third)
+            return false;
+        if (!final_counterpart.empty() && final_counterpart == final_third)
+            return false;
+
         // 从旧索引删除
         primary.Delete(old_case);
         if (!old_client.empty())
         {
-            storage<NameTag> idx(old_client);
+            storage<ClientTag> idx(old_client);
             idx.Delete(old_case);
         }
         if (!old_counterpart.empty())
         {
-            storage<AuthorTag> idx(old_counterpart);
+            storage<CounterTag> idx(old_counterpart);
             idx.Delete(old_case);
         }
         if (!old_third.empty())
         {
-            storage<KeywordTag> idx(old_third);
+            storage<ThirdPartyTag> idx(old_third);
             idx.Delete(old_case);
         }
 
@@ -917,28 +997,28 @@ public:
 
         // 插入到新索引
         const std::string new_id = new_case.get_case_id();
-        storage<IsbnTag> new_primary("case_id");
+        storage<IdTag> new_primary("case_id");
         new_primary.Insert(new_case);
         const std::string new_client_v = new_case.get_client();
         const std::string new_counterpart_v = new_case.get_counterpart();
         const std::string new_third_v = new_case.get_third_party();
         if (!new_client_v.empty())
         {
-            storage<NameTag> idx(new_client_v);
+            storage<ClientTag> idx(new_client_v);
             idx.Insert(new_case);
         }
         if (!new_counterpart_v.empty())
         {
-            storage<AuthorTag> idx(new_counterpart_v);
+            storage<CounterTag> idx(new_counterpart_v);
             idx.Insert(new_case);
         }
         if (!new_third_v.empty())
         {
-            storage<KeywordTag> idx(new_third_v);
+            storage<ThirdPartyTag> idx(new_third_v);
             idx.Insert(new_case);
         }
 
-        (void)new_id;
+        (void) new_id;
         return true;
     }
 };

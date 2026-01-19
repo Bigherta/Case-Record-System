@@ -43,7 +43,7 @@ TokenStream::TokenStream(std::vector<Token> &&tokens) : tokens_(std::move(tokens
 
 const std::shared_ptr<Token> TokenStream::peek() const
 {
-    if (cursor_ >= tokens_.size())
+    if (cursor_ >= static_cast<int>(tokens_.size()))
     {
         return nullptr;
     }

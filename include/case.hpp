@@ -14,11 +14,22 @@
 class Case
 {
 private:
-    char case_id[61]{}; ///< 卷宗号
-    char client[61]{}; ///< 当事人
-    char counterpart[61]{}; ///< 对方当事人
-    char third_party[61]{}; ///< 第三方
-    char timenode[14]{}; ///< 时间节点
+    // 说明：定长数组长度按“标准要求最大长度 * 4 + 1(\0)”设置，
+    // 用于为未来可能的多字节字符（如 UTF-8 中文）预留空间。
+    // 当前实现的输入校验仍以标准要求的“字符数”限制为准。
+    static constexpr std::size_t kStdIdMaxLen = 60;
+    static constexpr std::size_t kStdNameMaxLen = 60;
+    static constexpr std::size_t kStdTimeNodeMaxLen = 13;
+
+    static constexpr std::size_t kBufId = kStdIdMaxLen * 4 + 1;
+    static constexpr std::size_t kBufName = kStdNameMaxLen * 4 + 1;
+    static constexpr std::size_t kBufTimeNode = kStdTimeNodeMaxLen * 4 + 1;
+
+    char case_id[kBufId]{}; ///< 卷宗号
+    char client[kBufName]{}; ///< 当事人
+    char counterpart[kBufName]{}; ///< 对方当事人
+    char third_party[kBufName]{}; ///< 第三方
+    char timenode[kBufTimeNode]{}; ///< 时间节点
     bool is_closed = false; ///< 是否结案
     Date assign_date{}; ///< 委托日期
     Date judge_date{}; ///< 判决日期
@@ -47,7 +58,7 @@ public:
 
     bool operator<(const Case &other) const;
     bool operator==(const Case &other) const;
-
+    Case &operator=(const Case &other);
     friend std::ostream &operator<<(std::ostream &os, const Case &other);
 };
 

@@ -2,15 +2,20 @@
 #ifndef USER_HPP
 #define USER_HPP
 
+#include <cstdio>
 #include <cstring>
 #include <string>
-#include "memory_river.hpp"
+#include "storage.hpp"
 
 
 class user
 {
 public:
-    char password[31]{};
+    // 定长数组长度按“标准要求最大长度 * 4 + 1(\0)”设置，
+    // 用于为未来可能的多字节字符（如 UTF-8 中文）预留空间。
+    static constexpr std::size_t kStdPasswordMaxLen = 30;
+    static constexpr std::size_t kBufPassword = kStdPasswordMaxLen * 4 + 1;
+    char password[kBufPassword]{};
     int privilegeLevel = 0; // 0: visitor, 7: manager
     user() {}
     user(const std::string &password_, int privilegeLevel_ = 0) : privilegeLevel(privilegeLevel_)

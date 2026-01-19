@@ -92,32 +92,15 @@
    ./code
    ```
 
-4. 运行自动化测试（可选）：
+4. 运行自动化验证（可选）：
 
-   仓库中提供了测试脚本与测试数据，可用于验证程序的正确性与鲁棒性。
+    使用仓库自带的脚本来构建项目并逐个执行 `test_cases/` 下的输入文件：
 
-   - 将测试脚本放到项目根目录（如当前脚本位于 `scripts/scripts/run_tests`）：
+    ```bash
+    ./scripts/run_full_verify.sh
+    ```
 
-     ```bash
-     cp scripts/scripts/run_tests .
-     chmod +x run_tests
-     ```
-
-   - 确保根目录下存在 `testcases` 目录（仓库已自带一套测试数据）：
-
-     ```bash
-     ls testcases
-     ```
-
-   - 确保可执行文件命名为 `code`，并位于脚本期望的位置（默认是项目根目录，可在脚本中修改 `EXECUTABLE` 变量改变此路径）。
-
-   - 在项目根目录执行测试脚本：
-
-     ```bash
-     ./run_tests
-     ```
-
-   脚本会按照 `testcases/config.json` 的配置依次运行各测试组，并在 `test_output` 目录下保存失败用例的输出，方便调试与分析。
+    脚本会在根目录建立 `build/`（若尚未存在），然后构建 `code` 可执行文件。每个测试用例在 `data/` 目录下独立初始化存储文件（例如 `userData`、`id_index` 等），以确保生成的系统文件都保存在 `data/` 里而非散落于根目录。每次运行后，`test_cases/` 会生成对应的 `.actual` 输出和在差异发生时的 `.diff` 文件。
 
 5. 开发与调试建议：
 

@@ -1,19 +1,18 @@
 #include "../include/parser.hpp"
 #include <cctype>
+#include <ctime>
 #include <iostream>
+#include <string>
 #include "../include/user.hpp"
 
 // 将字符串匹配成对应的枚举类
-TokenType Parser::matchkeyword(const std::string &text) const
-{
-    return matchTokenType(text);
-}
+TokenType Parser::matchkeyword(const std::string &text) const { return matchTokenType(text); }
 
 // 解析一行源码，将输入行分割成tokens
 TokenStream Parser::tokenize(const std::string &line, bool &is_valid) const
 {
     std::vector<Token> tokens;
-    int column = 0;
+    std::size_t column = 0;
     while (column < line.size())
     {
         char ch = line[column];
@@ -21,33 +20,50 @@ TokenStream Parser::tokenize(const std::string &line, bool &is_valid) const
         {
             is_valid = false; // 非ASCII字符无效
         }
-        // 如果ch是空格
+
+        // 只允许空白符为空格；多个连续空格等价
         if (std::isspace(static_cast<int>(ch)))
         {
             if (ch != ' ')
-            {
-                is_valid = false; // 只允许空格，不允许制表符等
-            }
+                is_valid = false;
             ++column;
             continue;
         }
-        else
+
+        // 提取一个 token：空格分隔，但允许在双引号内包含空格
+        const std::size_t start = column;
+        bool in_quotes = false;
+        std::string text;
+        while (column < line.size())
         {
-            int start = column;
-            ++column;
-            while (column < line.size() && !std::isspace(static_cast<int>(line[column])))
+            const char cur = line[column];
+            if (static_cast<unsigned char>(cur) > 127)
+                is_valid = false;
+
+            if (cur == '"')
             {
+                in_quotes = !in_quotes;
+                text.push_back(cur);
                 ++column;
+                continue;
             }
-            std::string text = line.substr(start, column - start); // 提取单词
-            TokenType type = matchkeyword(text); // 判断是哪一个枚举类型
-            if (type == BLANK)
-            {
-                type = TEXT; // 非关键词设为TEXT
-            }
-            tokens.push_back(Token{type, text, column});
-            continue;
+
+            if (!in_quotes && cur == ' ')
+                break;
+
+            if (std::isspace(static_cast<int>(cur)) && cur != ' ')
+                is_valid = false;
+
+            text.push_back(cur);
+            ++column;
         }
+        if (in_quotes)
+            is_valid = false; // 引号未闭合
+
+        TokenType type = matchkeyword(text);
+        if (type == BLANK)
+            type = TEXT;
+        tokens.push_back(Token{type, text, static_cast<int>(start)});
     }
     return TokenStream(std::move(tokens));
 }
@@ -94,16 +110,16 @@ bool Parser::isD(std::string str) noexcept
         if (str[1] != '.')
             return false;
     }
-    int dot_pos = -1;
-    for (int i = 0; i < str.size(); i++)
+    std::size_t dot_pos = std::string::npos;
+    for (std::size_t i = 0; i < str.size(); ++i)
     {
         if (!std::isdigit(static_cast<unsigned char>(str[i])) && str[i] != '.')
             return false;
         if (str[i] == '.')
         {
-            if (i == 0 || i == str.size() - 1)
+            if (i == 0 || i + 1 == str.size())
                 return false;
-            if (dot_pos != -1)
+            if (dot_pos != std::string::npos)
                 return false;
             dot_pos = i;
         }
@@ -112,8 +128,21 @@ bool Parser::isD(std::string str) noexcept
 }
 
 // 执行指令的主函数
-void Parser::execute(const std::string &line_raw, UserManager &userManager, log &Log, bool &is_running)
+void Parser::execute(const std::string &line_raw, UserManager &userManager, bool &is_running)
 {
+    auto is_valid_visible_ascii_no_quote = [](const std::string &s, std::size_t max_len) -> bool {
+        if (s.empty() || s.size() > max_len)
+            return false;
+        for (unsigned char ch: s)
+        {
+            if (ch < 33 || ch > 126)
+                return false;
+            if (ch == '"')
+                return false;
+        }
+        return true;
+    };
+
     std::string line = line_raw;
     if (line.empty())
         return;
@@ -129,589 +158,436 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, log 
     }
     if (tokens_.size() == 0)
         return;
-    int privilegeLevel_ = -1;
     const TokenType cmd = tokens_.get()->type;
     switch (cmd)
     {
         case LOGIN: {
-            // 登录命令：login [User-ID] [Password]
-            // 权限：无
-            // 参数：User-ID, Password（必须提供且需正确）
-
+            // su [User-ID] [Password]
             if (tokens_.size() != 3)
             {
                 std::cout << "Invalid\n";
                 break;
             }
-
-            std::string userID_, password_;
-
-            userID_ = tokens_.get()->text;
-
-            password_ = tokens_.get()->text;
-
+            const std::string userID_ = tokens_.get()->text;
+            const std::string password_ = tokens_.get()->text;
             if (!userManager.login(userID_, password_))
             {
                 std::cout << "Invalid\n";
-                break;
             }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             break;
         }
         case LOGOUT: {
-            // 登出命令：logout
-            // 权限：1+
-            // 参数：无
-
-            if (tokens_.size() != 1 || userManager.getCurrentUser().privilegeLevel < 1)
+            if (tokens_.size() != 1)
             {
                 std::cout << "Invalid\n";
                 break;
             }
-            int cur_privilege = userManager.getCurrentUser().privilegeLevel;
-            std::string cur_name = "root";
             if (!userManager.logout())
             {
                 std::cout << "Invalid\n";
                 break;
             }
-            Log.add_operation(cur_privilege, cur_name, cmd);
             break;
         }
-
-        case REGISTER: {
-            // 当前用户系统仅支持 login / logout / passwd
-            std::cout << "Invalid\n";
-            break;
-        }
-
         case PASSWD: {
-            // 修改密码命令：passwd [User-ID] [Current-Password] [New-Password] 或 passwd [User-ID] [New-Password] (管理员)
-            // 权限：1+ 或管理员修改他人
-            // 参数：User-ID, Current-Password (可选), New-Password
-
-            if (tokens_.size() < 3 || tokens_.size() > 4 || userManager.getCurrentUser().privilegeLevel < 1)
+            // passwd [User-ID] [Current-Password] [New-Password]
+            // passwd [User-ID] [New-Password]    （管理员可不提供旧密码）
+            if (userManager.getCurrentUser().privilegeLevel < 1)
             {
                 std::cout << "Invalid\n";
                 break;
             }
-
-            std::string userID_, cur_Password_, new_Password_;
-
-            userID_ = tokens_.get()->text;
-
+            if (tokens_.size() != 3 && tokens_.size() != 4)
+            {
+                std::cout << "Invalid\n";
+                break;
+            }
+            const std::string userID_ = tokens_.get()->text;
+            std::string cur_Password_;
+            std::string new_Password_;
             if (tokens_.size() == 4)
             {
                 cur_Password_ = tokens_.get()->text;
+                new_Password_ = tokens_.get()->text;
             }
             else
             {
-                if (userManager.getCurrentUser().privilegeLevel < 7)
-                {
-                    std::cout << "Invalid\n";
-                    break;
-                }
                 new_Password_ = tokens_.get()->text;
             }
-
-            if (tokens_.peek() != nullptr)
-                new_Password_ = tokens_.get()->text;
 
             if (!userManager.passwd(userID_, cur_Password_, new_Password_))
             {
                 std::cout << "Invalid\n";
                 break;
             }
-
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
-            break;
-        }
-
-        case USERADD: {
-            // 当前用户系统仅支持 login / logout / passwd
-            std::cout << "Invalid\n";
-            break;
-        }
-        case DELETEUSER: {
-            // 当前用户系统仅支持 login / logout / passwd
-            std::cout << "Invalid\n";
             break;
         }
 
         case SHOW: {
-            // 显示命令：show 或 show finance [count] 或 show -ISBN=... 等
-            // 权限：1+ for show, 7 for finance
-            // 参数：无 或 finance [count] 或 -param=value
+            // show
+            // show [N]               -> 仅显示最近 N 天内结案(判决)的案件
+            // show -case_id=[ID]
+            // show -name="[Name]" ([dis_time])?
+            if (userManager.getCurrentUser().privilegeLevel < 1)
+            {
+                std::cout << "Invalid\n";
+                break;
+            }
 
             if (tokens_.size() == 1)
             {
-                // show：显示所有图书
+                storage<IdTag> st("case_id");
+                st.Show();
+                break;
+            }
 
-                if (userManager.getCurrentUser().privilegeLevel < 1)
+            if (tokens_.size() != 2 && tokens_.size() != 3)
+            {
+                std::cout << "Invalid\n";
+                break;
+            }
+
+            const std::string arg = tokens_.get()->text;
+            int dis_time = INT_MAX;
+            if (tokens_.size() == 3)
+            {
+                const std::string dis_arg = tokens_.get()->text;
+                if (!Parser::isN(dis_arg))
                 {
                     std::cout << "Invalid\n";
                     break;
                 }
-                storage<IsbnTag> storage_;
-                storage_.Show();
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
-                break;
-            }
-            if (tokens_.peek() == nullptr)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            const TokenType showType = tokens_.peek()->type;
-            if (showType == FINANCE)
-            {
-                // show finance [count]：显示财务信息
-
-                if (tokens_.size() < 2 || tokens_.size() > 3 || userManager.getCurrentUser().privilegeLevel < 7)
+                long long dis = std::stoll(dis_arg);
+                if (dis < 0 || dis > INT_MAX)
                 {
                     std::cout << "Invalid\n";
                     break;
                 }
-                tokens_.get();
-                if (tokens_.peek() == nullptr)
-                {
-                    Log.ShowFinance();
-                }
-                else
-                {
-                    std::string count_str = tokens_.get()->text;
-                    if (count_str.size() > 10)
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    if (!Parser::isN(count_str))
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    long long count_ = std::stoll(count_str);
-                    if (!Log.ShowFinance(count_))
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                }
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", showType);
+                dis_time = static_cast<int>(dis);
             }
-            else
-            {
-                // show -param=value：按参数搜索图书
 
-                if (tokens_.size() != 2 || userManager.getCurrentUser().privilegeLevel < 1)
+            // show [dis_time] 仅允许一个参数
+            if (Parser::isN(arg))
+            {
+                if (tokens_.size() != 2)
                 {
                     std::cout << "Invalid\n";
                     break;
                 }
-                std::string text_ = tokens_.get()->text;
-                int column = 0;
-                if (text_[column] != '-')
+                long long dis = std::stoll(arg);
+                if (dis < 0 || dis > INT_MAX)
                 {
                     std::cout << "Invalid\n";
                     break;
                 }
-                column++;
-                int start = column;
-                while (column < text_.size() && text_[column] != '=')
-                {
-                    column++;
-                }
-                const TokenType search_param = matchkeyword(text_.substr(start, column - start));
-                column++;
-                std::string search_value;
-                if (search_param == ISBN)
-                {
-                    search_value = text_.substr(column, text_.size() - column);
-                    if (search_value.empty() || search_value.size() > 20)
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    bool is_valid = true;
+                storage<IdTag> st("case_id");
+                st.Show(static_cast<int>(dis));
+                break;
+            }
 
-                    for (char ch: search_value)
-                    {
-                        if (!std::isprint(static_cast<int>(ch)))
-                        {
-                            is_valid = false;
-                            break;
-                        }
-                    }
-                    if (!is_valid)
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    storage<IsbnTag> storage_;
-                    storage_.SearchIsbn(search_value);
-                }
-                else if (search_param == NAME || search_param == AUTHOR)
-                {
-                    if (text_[column] != '"' || text_[text_.size() - 1] != '"')
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    search_value = text_.substr(column + 1, text_.size() - column - 2);
+            // show -case_id=... 或 show -name="..." ([dis_time])?
+            if (arg.empty() || arg[0] != '-')
+            {
+                std::cout << "Invalid\n";
+                break;
+            }
+            std::size_t eq = arg.find('=');
+            if (eq == std::string::npos || eq <= 1)
+            {
+                std::cout << "Invalid\n";
+                break;
+            }
 
-                    if (search_value.empty() || search_value.size() > 60)
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    bool is_valid = true;
+            const std::string key = arg.substr(1, eq - 1);
+            std::string raw_value = arg.substr(eq + 1);
+            const bool quoted = (raw_value.size() >= 2 && raw_value.front() == '"' && raw_value.back() == '"');
+            std::string value = raw_value;
+            if (quoted)
+                value = raw_value.substr(1, raw_value.size() - 2);
 
-                    for (char ch: search_value)
-                    {
-                        if (!std::isprint(static_cast<int>(ch)) || ch == '"')
-                        {
-                            is_valid = false;
-                            break;
-                        }
-                    }
-                    if (!is_valid)
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    if (search_param == NAME)
-                    {
-                        storage<NameTag> storage_(search_value);
-                        storage_.Show();
-                    }
-                    if (search_param == AUTHOR)
-                    {
-                        storage<AuthorTag> storage_(search_value);
-                        storage_.Show();
-                    }
-                }
-                else if (search_param == KEYWORD)
-                {
-                    if (text_[column] != '"' || text_[text_.size() - 1] != '"')
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    search_value = text_.substr(column + 1, text_.size() - column - 2);
+            // 标准要求：show -name 必须使用双引号包裹
+            if (key == "name" && !quoted)
+            {
+                std::cout << "Invalid\n";
+                break;
+            }
+            // 标准要求：show -case_id 不使用双引号（严格匹配文法）
+            if (key == "case_id" && quoted)
+            {
+                std::cout << "Invalid\n";
+                break;
+            }
 
-                    if (search_value.empty() || search_value.size() > 60)
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    bool is_valid = true;
-
-                    for (char ch: search_value)
-                    {
-                        if (!std::isprint(static_cast<int>(ch)) || ch == '|' || ch == '"')
-                        {
-                            is_valid = false;
-                            break;
-                        }
-                    }
-                    if (!is_valid)
-                    {
-                        std::cout << "Invalid\n";
-                        break;
-                    }
-                    storage<KeywordTag> storage_(search_value);
-                    storage_.Show();
-                }
-                else
+            if (key == "name")
+            {
+                if (!is_valid_visible_ascii_no_quote(value, 60))
                 {
                     std::cout << "Invalid\n";
                     break;
                 }
+                std::vector<Case> all;
+                storage<ClientTag> a(value);
+                storage<CounterTag> b(value);
+                storage<ThirdPartyTag> c(value);
+                a.Collect(all, dis_time);
+                b.Collect(all, dis_time);
+                c.Collect(all, dis_time);
 
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
+                if (all.empty())
+                {
+                    std::cout << "\n";
+                    break;
+                }
+                std::sort(all.begin(), all.end());
+                all.erase(std::unique(all.begin(), all.end()), all.end());
+                for (auto &cs: all)
+                    std::cout << cs;
+                break;
             }
-            break;
-        }
-        case BUY: {
 
-
-            if (tokens_.size() != 3 || userManager.getCurrentUser().privilegeLevel < 1)
+            // 仅允许 -case_id 与 -name
+            if (key == "case_id")
             {
-                std::cout << "Invalid\n";
+                if (!is_valid_visible_ascii_no_quote(value, 60))
+                {
+                    std::cout << "Invalid\n";
+                    break;
+                }
+                storage<IdTag> st("case_id");
+                st.SearchId(value);
                 break;
             }
-            std::string isbn = tokens_.get()->text;
-            storage<IsbnTag> storage_;
-            if (!storage_.Find(isbn))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            std::string quantity = tokens_.get()->text;
-            if (!isN(quantity))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            long long num = std::stoll(quantity);
-            if (num <= 0 || num > 2147483647)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            double total_cost;
-            if (!storage_.buy_book(isbn, num, total_cost))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            Log.add_trading(total_cost, 0);
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
+            std::cout << "Invalid\n";
             break;
         }
         case SELECT: {
-            if (userManager.getCurrentUser().privilegeLevel < 3 || tokens_.size() != 2)
+            // select [case_id]
+            if (userManager.getCurrentUser().privilegeLevel < 1 || tokens_.size() != 2)
             {
                 std::cout << "Invalid\n";
                 break;
             }
-            std::string isbn_ = tokens_.get()->text;
-            bool is_valid = true;
-            if (isbn_.size() > 20)
-                is_valid = false; // 超出长度限制
-
-            for (int i = 0; i < isbn_.size(); i++)
-            {
-                if (isbn_[i] < 33 || isbn_[i] > 126)
-                {
-                    is_valid = false; // 包含非法字符
-                    break;
-                }
-            }
-            if (!is_valid)
+            const std::string case_id = tokens_.get()->text;
+            if (!is_valid_visible_ascii_no_quote(case_id, 60))
             {
                 std::cout << "Invalid\n";
                 break;
             }
-            storage<IsbnTag> storage_;
-            if (!storage_.Find(isbn_))
+            storage<IdTag> st("case_id");
+            if (!st.Find(case_id))
             {
-                storage_.Insert(isbn_);
-                userManager.getSelectedbook() = isbn_;
+                st.Insert(Case(case_id));
             }
-            else
-            {
-                userManager.getSelectedbook() = isbn_;
-            }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
+            userManager.getSelectedCaseId() = case_id;
             break;
         }
         case MODIFY: {
-            if (!userManager.is_valid_to_getSelectedbook())
+            // modify -field=value ... （必须先 select 一个 case）
+            if (userManager.getCurrentUser().privilegeLevel < 1 || !userManager.is_valid_to_getSelectedCaseId() ||
+                userManager.getSelectedCaseId().empty() || tokens_.size() < 2)
             {
                 std::cout << "Invalid\n";
                 break;
             }
 
-            if (userManager.getCurrentUser().privilegeLevel < 3 || userManager.getSelectedbook().empty() ||
-                tokens_.size() < 2 || tokens_.size() > 6)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            std::string isbn, name, author, keyword, price;
-            bool is_valid = true;
+            std::string case_id_;
+            std::string client_;
+            std::string counterpart_;
+            std::string third_party_;
+            std::string assign_date_;
+            std::string judge_date_;
+            std::string timenode_;
+            std::string is_closed_;
+
+            bool seen_case_id = false;
+            bool seen_client = false;
+            bool seen_counterpart = false;
+            bool seen_third_party = false;
+            bool seen_assign_date = false;
+            bool seen_judge_date = false;
+            bool seen_timenode = false;
+            bool seen_is_closed = false;
+
+            bool ok = true;
             while (tokens_.peek() != nullptr)
             {
-                std::string text_ = tokens_.get()->text;
-                int column = 0;
-                if (text_[column] != '-')
+                const std::string text_ = tokens_.get()->text;
+                if (text_.empty() || text_[0] != '-')
                 {
-                    is_valid = false;
+                    ok = false;
                     break;
                 }
-                column++;
-                int start = column;
-                while (column < text_.size() && text_[column] != '=')
+                std::size_t eq = text_.find('=');
+                if (eq == std::string::npos || eq <= 1)
                 {
-                    column++;
+                    ok = false;
+                    break;
                 }
-                const TokenType change_param = matchkeyword(text_.substr(start, column - start));
-                column++;
-                switch (change_param)
+                const std::string key = text_.substr(1, eq - 1);
+                std::string raw_value = text_.substr(eq + 1);
+                const bool quoted = (raw_value.size() >= 2 && raw_value.front() == '"' && raw_value.back() == '"');
+                std::string value = raw_value;
+                if (quoted)
+                    value = raw_value.substr(1, raw_value.size() - 2);
+
+                // 标准要求：字段值不能为空
+                if (value.empty())
                 {
-                    case ISBN: {
-                        if (!isbn.empty())
-                            is_valid = false;
+                    ok = false;
+                    break;
+                }
 
-                        isbn = text_.substr(column);
-
-                        if (isbn.empty())
-                            is_valid = false;
-                        break;
-                    }
-                    case NAME: {
-                        if (text_[column] != '"' || text_[text_.size() - 1] != '"' || !name.empty())
+                const TokenType field = matchkeyword(key);
+                switch (field)
+                {
+                    case CASE_ID:
+                        if (seen_case_id)
                         {
-                            is_valid = false;
+                            ok = false;
                             break;
                         }
-
-                        name = text_.substr(column + 1, text_.size() - column - 2);
-                        if (name.empty())
-                            is_valid = false;
-                        break;
-                    }
-                    case AUTHOR: {
-                        if (text_[column] != '"' || text_[text_.size() - 1] != '"' || !author.empty())
+                        seen_case_id = true;
+                        // 标准要求：-case_id 不使用双引号
+                        if (quoted)
                         {
-                            is_valid = false;
+                            ok = false;
                             break;
                         }
-                        author = text_.substr(column + 1, text_.size() - column - 2);
-                        if (author.empty())
-                            is_valid = false;
+                        case_id_ = value;
                         break;
-                    }
-                    case KEYWORD: {
-                        if (text_[column] != '"' || text_[text_.size() - 1] != '"' || !keyword.empty())
+                    case CLIENT:
+                        if (seen_client)
                         {
-                            is_valid = false;
+                            ok = false;
                             break;
                         }
-                        keyword = text_.substr(column + 1, text_.size() - column - 2);
-                        if (keyword.empty())
-                            is_valid = false;
-                        break;
-                    }
-                    case PRICE: {
-                        if (!price.empty())
+                        seen_client = true;
+                        // 标准要求：-client 必须使用双引号包裹
+                        if (!quoted)
                         {
-                            is_valid = false;
+                            ok = false;
                             break;
                         }
-                        price = text_.substr(column);
-                        if (price.empty())
-                            is_valid = false;
-                        if (!Parser::isD(price))
+                        client_ = value;
+                        break;
+                    case COUNTERPART:
+                        if (seen_counterpart)
                         {
-                            is_valid = false;
+                            ok = false;
                             break;
                         }
+                        seen_counterpart = true;
+                        if (!quoted)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        counterpart_ = value;
                         break;
-                    }
+                    case THIRD_PARTY:
+                        if (seen_third_party)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        seen_third_party = true;
+                        if (!quoted)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        third_party_ = value;
+                        break;
+                    case ASSIGN_DATE:
+                        if (seen_assign_date)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        seen_assign_date = true;
+                        // 日期按标准为 yyyy-m-d / yyyy-mm-dd，不加引号
+                        if (quoted)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        assign_date_ = value;
+                        break;
+                    case JUDGE_DATE:
+                        if (seen_judge_date)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        seen_judge_date = true;
+                        if (quoted)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        judge_date_ = value;
+                        break;
+                    case TIMENODE:
+                        if (seen_timenode)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        seen_timenode = true;
+                        if (!quoted)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        timenode_ = value;
+                        break;
+                    case IS_CLOSED:
+                        if (seen_is_closed)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        seen_is_closed = true;
+                        // 0/1 不加引号
+                        if (quoted)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        is_closed_ = value;
+                        break;
                     default:
-                        is_valid = false;
+                        ok = false;
                         break;
                 }
-            }
-            if (!is_valid)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            else
-            {
-                std::string ori_isbn = userManager.getSelectedbook();
-                if (!storage<IsbnTag>::modify_book(isbn, name, author, keyword, price, userManager.getSelectedbook()))
-                {
-                    std::cout << "Invalid\n";
+                if (!ok)
                     break;
-                }
-                if (!isbn.empty())
-                {
-                    if (userManager.getSelectedbook() == ori_isbn)
-                        userManager.getSelectedbook() = isbn;
-                }
-                Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             }
-            break;
-        }
-        case IMPORT: {
-            if (!userManager.is_valid_to_getSelectedbook())
+
+            if (!ok)
             {
                 std::cout << "Invalid\n";
                 break;
             }
 
-            if (tokens_.size() != 3 || userManager.getSelectedbook().empty() ||
-                userManager.getCurrentUser().privilegeLevel < 3)
+            const std::string selected = userManager.getSelectedCaseId();
+            if (!storage<IdTag>::modify_case(case_id_, client_, counterpart_, third_party_, assign_date_, judge_date_,
+                                             timenode_, is_closed_, selected))
             {
                 std::cout << "Invalid\n";
                 break;
             }
-            std::string quantity = tokens_.get()->text;
-            if (!isN(quantity))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            long long num = stoll(quantity);
-            if (num <= 0 || num > 2147483647)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            std::string total_cost = tokens_.get()->text;
-            if (!isD(total_cost))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            double total_ = std::stod(total_cost);
-            if (total_ <= 0.00)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            storage<IsbnTag> storage_;
-            storage_.import_book(userManager.getSelectedbook(), num);
-            Log.add_trading(0, total_);
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
-            break;
-        }
-        case REPORT: {
-            if (tokens_.size() != 2 || userManager.getCurrentUser().privilegeLevel < 7)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            const TokenType reportType = tokens_.get()->type;
-            if (reportType == FINANCE)
-            {
-                Log.ReportFinance();
-            }
-            else if (reportType == EMPLOYEE)
-            {
-                Log.ReportEmployee();
-            }
-            else
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
-            break;
-        }
 
-        case LOG: {
-            if (tokens_.size() != 1 || userManager.getCurrentUser().privilegeLevel < 7)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            Log.Log();
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
+            if (!case_id_.empty())
+                userManager.getSelectedCaseId() = case_id_;
             break;
         }
         case EXIT: {
-
             if (tokens_.size() != 1)
             {
                 std::cout << "Invalid\n";
                 break;
             }
-            Log.add_operation(userManager.getCurrentUser().privilegeLevel, "root", cmd);
             userManager.exit();
             is_running = false;
             return;

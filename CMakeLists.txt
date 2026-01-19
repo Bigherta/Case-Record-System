@@ -1,38 +1,41 @@
-# 1. 指定所需的 CMake 版本
 cmake_minimum_required(VERSION 3.10)
 
-# 2. 定义项目名称
-project(BookstoreManager VERSION 1.0
-    LANGUAGES CXX
+project(ArchiveDB
+  VERSION 1.0
+  LANGUAGES CXX
 )
 
-# 3. 指定 C++ 标准
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED True)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# 4. 定义源文件列表 (所有 .cpp 文件)
-# 假设所有 .cpp 文件都在 src 目录下
-set(SOURCES
-    src/main.cpp
-    src/user.cpp
-    src/case.cpp
-    src/date.cpp
-    src/parser.cpp
-    src/Token.cpp
+# Helpful for VS Code tooling
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+add_executable(code
+  src/main.cpp
+  src/user.cpp
+  src/case.cpp
+  src/date.cpp
+  src/parser.cpp
+  src/Token.cpp
 )
 
-# 5. 添加可执行目标
-# 目标名称已更改为 'code'
-add_executable(code ${SOURCES})
-
-# 6. 配置包含目录
-# ----------------------------------------------------------------------
-# 注意：这里的目标名称已从 'bookstore_app' 更改为 'code'
 target_include_directories(code
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
-# ----------------------------------------------------------------------
 
-# 7. 链接依赖库 (如果您的项目使用了外部库，则在这里添加)
-# target_link_libraries(code PRIVATE) # 相应的目标名也应改为 'code'
+# Reasonable warnings (kept minimal to avoid breaking OJ builds)
+if (MSVC)
+  target_compile_options(code PRIVATE /W4)
+else()
+  target_compile_options(code PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# Convenience target: run the repo verification script
+add_custom_target(verify
+  COMMAND ${CMAKE_COMMAND} -E env bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_full_verify.sh
+  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+  USES_TERMINAL
+)
