@@ -159,7 +159,10 @@ public:
 
 struct index_to_head
 {
-    char name[61]{};
+    // 说明：按“标准要求最大长度(字符数) * 4 + 1(\0)”为 UTF-8 预留空间
+    static constexpr std::size_t kStdKeyMaxLen = 60;
+    static constexpr std::size_t kBufKey = kStdKeyMaxLen * 4 + 1;
+    char name[kBufKey]{};
     int head = 0;
     index_to_head() {}
     index_to_head(std::string s)
@@ -239,6 +242,58 @@ public:
      */
     void init()
     {
+        // 兼容旧版索引文件（index_to_head.name 为 61 字节）到新版（UTF-8 预留更大空间）
+        auto migrate_index_file_if_needed = [](const char *filename) {
+            struct index_to_head_v1
+            {
+                char name[61]{};
+                int head = 0;
+            };
+
+            constexpr std::size_t header_bytes = 2 * sizeof(int);
+            const std::size_t v1_rec = sizeof(index_to_head_v1);
+            const std::size_t v2_rec = sizeof(index_to_head);
+
+            std::ifstream fin(filename, std::ios::binary | std::ios::ate);
+            if (!fin.is_open())
+                return;
+            std::streamoff sz = fin.tellg();
+            if (sz <= static_cast<std::streamoff>(header_bytes))
+                return;
+            const std::size_t payload = static_cast<std::size_t>(sz) - header_bytes;
+            if (payload % v2_rec == 0)
+                return; // 已是新版
+            if (payload % v1_rec != 0)
+                return; // 非预期文件，保守不动
+
+            fin.seekg(0);
+            int info[2] = {0, 0};
+            if (!fin.read(reinterpret_cast<char *>(&info[0]), header_bytes))
+                return;
+            const std::size_t n = payload / v1_rec;
+            std::vector<index_to_head_v1> recs(n);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                if (!fin.read(reinterpret_cast<char *>(&recs[i]), static_cast<std::streamsize>(v1_rec)))
+                    return;
+            }
+            fin.close();
+
+            std::ofstream fout(filename, std::ios::binary | std::ios::trunc);
+            if (!fout.is_open())
+                return;
+            fout.write(reinterpret_cast<const char *>(&info[0]), header_bytes);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                index_to_head out;
+                std::memset(out.name, 0, sizeof(out.name));
+                std::strncpy(out.name, recs[i].name, sizeof(out.name) - 1);
+                out.head = recs[i].head;
+                fout.write(reinterpret_cast<const char *>(&out), static_cast<std::streamsize>(v2_rec));
+            }
+        };
+
+        migrate_index_file_if_needed(StorageTraits<Tag>::index_file);
         file.initialise(StorageTraits<Tag>::index_file);
         case_.initialise(StorageTraits<Tag>::book_file);
         index_to_head t;
@@ -842,6 +897,128 @@ public:
             return true;
         };
 
+        auto utf8_char_len = [](unsigned char ch) -> int {
+            if ((ch & 0b10000000) == 0)
+                return 1;
+            else if ((ch & 0b11100000) == 0b11000000)
+                return 2;
+            else if ((ch & 0b11110000) == 0b11100000)
+                return 3;
+            else if ((ch & 0b11111000) == 0b11110000)
+                return 4;
+            else
+                return -1;
+        };
+        auto is_hanzi = [](int code) -> bool {
+            return (code >= 0x4E00 && code <= 0x9FFF) || (code >= 0x3400 && code <= 0x4DBF) ||
+                   (code >= 0x20000 && code <= 0x2A6DF) || (code >= 0x2A700 && code <= 0x2B73F) ||
+                   (code >= 0x2B740 && code <= 0x2B81F) || (code >= 0x2B820 && code <= 0x2CEAF) ||
+                   (code >= 0x2CEB0 && code <= 0x2EBEF) || (code >= 0x30000 && code <= 0x3134F) ||
+                   (code >= 0x31350 && code <= 0x323AF);
+        };
+        auto is_special = [](int code_point) -> bool {
+            return code_point == 0x00B7 || code_point == 0x2014 || code_point == 0xFF08 || code_point == 0xFF09 ||
+                   code_point == 0xFF1A;
+        };
+        auto is_chinese_valid = [&](const std::string &str, std::size_t max_chars) -> bool {
+            if (str.empty())
+                return false;
+            if (str.size() > max_chars * 4)
+                return false;
+            std::size_t column = 0;
+            std::size_t count = 0;
+            while (column < str.size())
+            {
+                int char_len = utf8_char_len(static_cast<unsigned char>(str[column]));
+                int code_point;
+                switch (char_len)
+                {
+                    case 1: {
+                        code_point = static_cast<unsigned char>(str[column]);
+                        if (code_point < 0x0021 || code_point > 0x007E || code_point == 0x0022)
+                            return false;
+                        column++;
+                        break;
+                    }
+                    case 2: {
+                        if (column + 1 >= str.size())
+                            return false;
+                        unsigned char ch1 = static_cast<unsigned char>(str[column]);
+                        unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
+                        if (ch1 < 0xC2 || ch1 > 0xDF)
+                            return false;
+                        if ((ch2 & 0b11000000) != 0b10000000)
+                            return false;
+                        int x = ch1 & 0b00011111;
+                        int y = ch2 & 0b00111111;
+                        code_point = x * 64 + y;
+                        if (code_point < 0x80)
+                            return false;
+                        if (!is_special(code_point))
+                            return false;
+                        column += 2;
+                        break;
+                    }
+                    case 3: {
+                        if (column + 2 >= str.size())
+                            return false;
+                        unsigned char ch1 = static_cast<unsigned char>(str[column]);
+                        if (ch1 < 0xE0 || ch1 > 0xEF)
+                            return false;
+                        unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
+                        if ((ch2 & 0b11000000) != 0b10000000)
+                            return false;
+                        unsigned char ch3 = static_cast<unsigned char>(str[column + 2]);
+                        if ((ch3 & 0b11000000) != 0b10000000)
+                            return false;
+                        int x = ch1 & 0b00001111;
+                        int y = ch2 & 0b00111111;
+                        int z = ch3 & 0b00111111;
+                        code_point = x * 4096 + y * 64 + z;
+                        if (code_point < 0x800)
+                            return false;
+                        if (!is_hanzi(code_point) && !is_special(code_point))
+                            return false;
+                        column += 3;
+                        break;
+                    }
+                    case 4: {
+                        if (column + 3 >= str.size())
+                            return false;
+                        unsigned char ch1 = static_cast<unsigned char>(str[column]);
+                        if (ch1 < 0xF0 || ch1 > 0xF4)
+                            return false;
+                        unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
+                        if ((ch2 & 0b11000000) != 0b10000000)
+                            return false;
+                        unsigned char ch3 = static_cast<unsigned char>(str[column + 2]);
+                        if ((ch3 & 0b11000000) != 0b10000000)
+                            return false;
+                        unsigned char ch4 = static_cast<unsigned char>(str[column + 3]);
+                        if ((ch4 & 0b11000000) != 0b10000000)
+                            return false;
+                        int x = ch1 & 0b00000111;
+                        int y = ch2 & 0b00111111;
+                        int z = ch3 & 0b00111111;
+                        int w = ch4 & 0b00111111;
+                        code_point = x * 262144 + y * 4096 + z * 64 + w;
+                        if (code_point < 0x10000 || code_point > 0x10FFFF)
+                            return false;
+                        if (!is_hanzi(code_point))
+                            return false;
+                        column += 4;
+                        break;
+                    }
+                    default:
+                        return false;
+                }
+                ++count;
+                if (count > max_chars)
+                    return false;
+            }
+            return true;
+        };
+
         auto parse_date = [](const std::string &s, Date &out) -> bool {
             // 支持 yyyy-m-d 或 yyyy-mm-dd
             if (s.empty())
@@ -919,13 +1096,13 @@ public:
             if (case_id_ != old_id && primary.Find(case_id_))
                 return false;
         }
-        if (!client_.empty() && !is_valid_token(client_, 60, true))
+        if (!client_.empty() && !is_chinese_valid(client_, 60))
             return false;
-        if (!counterpart_.empty() && !is_valid_token(counterpart_, 60, true))
+        if (!counterpart_.empty() && !is_chinese_valid(counterpart_, 60))
             return false;
-        if (!third_party_.empty() && !is_valid_token(third_party_, 60, true))
+        if (!third_party_.empty() && !is_chinese_valid(third_party_, 60))
             return false;
-        if (!timenode_.empty() && !is_valid_token(timenode_, 13, true))
+        if (!timenode_.empty() && !is_chinese_valid(timenode_, 13))
             return false;
         if (!is_closed_.empty() && !(is_closed_ == "0" || is_closed_ == "1"))
             return false;

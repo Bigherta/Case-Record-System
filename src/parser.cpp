@@ -16,13 +16,9 @@ TokenStream Parser::tokenize(const std::string &line, bool &is_valid) const
     while (column < line.size())
     {
         char ch = line[column];
-        if (static_cast<unsigned char>(ch) > 127)
-        {
-            is_valid = false; // 非ASCII字符无效
-        }
 
         // 只允许空白符为空格；多个连续空格等价
-        if (std::isspace(static_cast<int>(ch)))
+        if (std::isspace(static_cast<unsigned char>(ch)))
         {
             if (ch != ' ')
                 is_valid = false;
@@ -37,8 +33,6 @@ TokenStream Parser::tokenize(const std::string &line, bool &is_valid) const
         while (column < line.size())
         {
             const char cur = line[column];
-            if (static_cast<unsigned char>(cur) > 127)
-                is_valid = false;
 
             if (cur == '"')
             {
@@ -51,7 +45,7 @@ TokenStream Parser::tokenize(const std::string &line, bool &is_valid) const
             if (!in_quotes && cur == ' ')
                 break;
 
-            if (std::isspace(static_cast<int>(cur)) && cur != ' ')
+            if (std::isspace(static_cast<unsigned char>(cur)) && cur != ' ')
                 is_valid = false;
 
             text.push_back(cur);
@@ -138,6 +132,128 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, bool
             if (ch < 33 || ch > 126)
                 return false;
             if (ch == '"')
+                return false;
+        }
+        return true;
+    };
+
+    auto utf8_char_len = [](unsigned char ch) -> int {
+        if ((ch & 0b10000000) == 0)
+            return 1;
+        else if ((ch & 0b11100000) == 0b11000000)
+            return 2;
+        else if ((ch & 0b11110000) == 0b11100000)
+            return 3;
+        else if ((ch & 0b11111000) == 0b11110000)
+            return 4;
+        else
+            return -1;
+    };
+    auto is_hanzi = [](int code) -> bool {
+        return (code >= 0x4E00 && code <= 0x9FFF) || (code >= 0x3400 && code <= 0x4DBF) ||
+               (code >= 0x20000 && code <= 0x2A6DF) || (code >= 0x2A700 && code <= 0x2B73F) ||
+               (code >= 0x2B740 && code <= 0x2B81F) || (code >= 0x2B820 && code <= 0x2CEAF) ||
+               (code >= 0x2CEB0 && code <= 0x2EBEF) || (code >= 0x30000 && code <= 0x3134F) ||
+               (code >= 0x31350 && code <= 0x323AF);
+    };
+    auto is_special = [](int code_point) -> bool {
+        return code_point == 0x00B7 || code_point == 0x2014 || code_point == 0xFF08 || code_point == 0xFF09 ||
+               code_point == 0xFF1A;
+    };
+    auto is_chinese_valid = [&](const std::string &str, std::size_t max_chars) -> bool {
+        if (str.empty())
+            return false;
+        if (str.size() > max_chars * 4)
+            return false;
+        std::size_t column = 0;
+        std::size_t count = 0;
+        while (column < str.size())
+        {
+            int char_len = utf8_char_len(static_cast<unsigned char>(str[column]));
+            int code_point;
+            switch (char_len)
+            {
+                case 1: {
+                    code_point = static_cast<unsigned char>(str[column]);
+                    if (code_point < 0x0021 || code_point > 0x007E || code_point == 0x0022)
+                        return false;
+                    column++;
+                    break;
+                }
+                case 2: {
+                    if (column + 1 >= str.size())
+                        return false;
+                    unsigned char ch1 = static_cast<unsigned char>(str[column]);
+                    unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
+                    if (ch1 < 0xC2 || ch1 > 0xDF)
+                        return false;
+                    if ((ch2 & 0b11000000) != 0b10000000)
+                        return false;
+                    int x = ch1 & 0b00011111;
+                    int y = ch2 & 0b00111111;
+                    code_point = x * 64 + y;
+                    if (code_point < 0x80)
+                        return false;
+                    if (!is_special(code_point))
+                        return false;
+                    column += 2;
+                    break;
+                }
+                case 3: {
+                    if (column + 2 >= str.size())
+                        return false;
+                    unsigned char ch1 = static_cast<unsigned char>(str[column]);
+                    if (ch1 < 0xE0 || ch1 > 0xEF)
+                        return false;
+                    unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
+                    if ((ch2 & 0b11000000) != 0b10000000)
+                        return false;
+                    unsigned char ch3 = static_cast<unsigned char>(str[column + 2]);
+                    if ((ch3 & 0b11000000) != 0b10000000)
+                        return false;
+                    int x = ch1 & 0b00001111;
+                    int y = ch2 & 0b00111111;
+                    int z = ch3 & 0b00111111;
+                    code_point = x * 4096 + y * 64 + z;
+                    if (code_point < 0x800)
+                        return false;
+                    if (!is_hanzi(code_point) && !is_special(code_point))
+                        return false;
+                    column += 3;
+                    break;
+                }
+                case 4: {
+                    if (column + 3 >= str.size())
+                        return false;
+                    unsigned char ch1 = static_cast<unsigned char>(str[column]);
+                    if (ch1 < 0xF0 || ch1 > 0xF4)
+                        return false;
+                    unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
+                    if ((ch2 & 0b11000000) != 0b10000000)
+                        return false;
+                    unsigned char ch3 = static_cast<unsigned char>(str[column + 2]);
+                    if ((ch3 & 0b11000000) != 0b10000000)
+                        return false;
+                    unsigned char ch4 = static_cast<unsigned char>(str[column + 3]);
+                    if ((ch4 & 0b11000000) != 0b10000000)
+                        return false;
+                    int x = ch1 & 0b00000111;
+                    int y = ch2 & 0b00111111;
+                    int z = ch3 & 0b00111111;
+                    int w = ch4 & 0b00111111;
+                    code_point = x * 262144 + y * 4096 + z * 64 + w;
+                    if (code_point < 0x10000 || code_point > 0x10FFFF)
+                        return false;
+                    if (!is_hanzi(code_point))
+                        return false;
+                    column += 4;
+                    break;
+                }
+                default:
+                    return false;
+            }
+            ++count;
+            if (count > max_chars)
                 return false;
         }
         return true;
@@ -320,7 +436,7 @@ void Parser::execute(const std::string &line_raw, UserManager &userManager, bool
 
             if (key == "name")
             {
-                if (!is_valid_visible_ascii_no_quote(value, 60))
+                if (!is_chinese_valid(value, 60))
                 {
                     std::cout << "Invalid\n";
                     break;
