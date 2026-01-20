@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -17,6 +18,40 @@
 
 using std::fstream;
 using std::string;
+
+
+/**
+ * @brief 尝试在当前目录及上级目录寻找 data 文件夹，从而解析出以项目根目录为基准的绝对路径
+ * @param path 原始路径（预期以 "data/" 开头）
+ * @return std::string 解析后的绝对路径，如果找不到则返回原始路径
+ */
+inline std::string resolve_data_path(const std::string &path)
+{
+    std::filesystem::path p(path);
+    // 如果已经是绝对路径，或者不是以 data/ 开头，不处理
+    if (p.is_absolute() || path.find("data/") != 0)
+        return path;
+
+    // 向上寻找 data 目录
+    std::filesystem::path current = std::filesystem::current_path();
+    for (int i = 0; i < 10; ++i) // 最多向上找 10 层
+    {
+        if (std::filesystem::exists(current / "CMakeLists.txt"))
+        {
+            // 找到了项目根目录标记
+            std::string resolved = (current / path).string();
+            // std::cout << "[Storage] Found root at " << current << ", resolved path: " << resolved << std::endl; 
+            return resolved;
+        }
+        if (!current.has_parent_path())
+            break;
+        current = current.parent_path();
+    }
+
+    // 没找到，默认用当前路径
+    std::cout << "[Storage] Warning: Root not found. Using relative path: " << path << std::endl;
+    return path;
+}
 
 /**
  * @class MemoryRiver
@@ -62,6 +97,9 @@ public:
     {
         if (FN != "")
             file_name = FN;
+        std::filesystem::path path(file_name);
+        if (path.has_parent_path())
+            std::filesystem::create_directories(path.parent_path());
         std::ifstream fin(file_name, std::ios::binary);
         bool is_exist = fin.is_open();
         fin.close();
@@ -102,6 +140,7 @@ public:
 
         file.seekp((n - 1) * sizeof(int));
         file.write(reinterpret_cast<char *>(&tmp), sizeof(int));
+        file.flush();
     }
 
     /**
@@ -114,6 +153,7 @@ public:
         file.seekp(0, std::ios::end);
         int pos = file.tellp();
         file.write(reinterpret_cast<char *>(&t), sizeofT);
+        file.flush();
         return pos;
     }
 
@@ -126,6 +166,7 @@ public:
     {
         file.seekp(index);
         file.write(reinterpret_cast<char *>(&t), sizeofT);
+        file.flush();
     }
 
     /**
@@ -191,29 +232,29 @@ struct StorageTraits;
 template<>
 struct StorageTraits<IdTag>
 {
-    static constexpr const char *index_file = "id_index";
-    static constexpr const char *book_file = "id_case";
+    static constexpr const char *index_file = "data/id_index";
+    static constexpr const char *book_file = "data/id_case";
 };
 
 template<>
 struct StorageTraits<ClientTag>
 {
-    static constexpr const char *index_file = "client_index";
-    static constexpr const char *book_file = "client_case";
+    static constexpr const char *index_file = "data/client_index";
+    static constexpr const char *book_file = "data/client_case";
 };
 
 template<>
 struct StorageTraits<CounterTag>
 {
-    static constexpr const char *index_file = "counter_index";
-    static constexpr const char *book_file = "counter_case";
+    static constexpr const char *index_file = "data/counter_index";
+    static constexpr const char *book_file = "data/counter_case";
 };
 
 template<>
 struct StorageTraits<ThirdPartyTag>
 {
-    static constexpr const char *index_file = "third_party_index";
-    static constexpr const char *book_file = "third_party_case";
+    static constexpr const char *index_file = "data/third_party_index";
+    static constexpr const char *book_file = "data/third_party_case";
 };
 
 
@@ -243,7 +284,7 @@ public:
     void init()
     {
         // 兼容旧版索引文件（index_to_head.name 为 61 字节）到新版（UTF-8 预留更大空间）
-        auto migrate_index_file_if_needed = [](const char *filename) {
+        auto migrate_index_file_if_needed = [](const std::string &filename) {
             struct index_to_head_v1
             {
                 char name[61]{};
@@ -293,9 +334,12 @@ public:
             }
         };
 
-        migrate_index_file_if_needed(StorageTraits<Tag>::index_file);
-        file.initialise(StorageTraits<Tag>::index_file);
-        case_.initialise(StorageTraits<Tag>::book_file);
+        std::string index_path = resolve_data_path(StorageTraits<Tag>::index_file);
+        std::string book_path = resolve_data_path(StorageTraits<Tag>::book_file);
+
+        migrate_index_file_if_needed(index_path);
+        file.initialise(index_path);
+        case_.initialise(book_path);
         index_to_head t;
         const int recordSize = static_cast<int>(sizeof(t));
         int start = 2 * static_cast<int>(sizeof(int));
@@ -309,7 +353,7 @@ public:
     }
 
     /**
-     * @brief 收集当前索引下的所有案件（可按 dis_time 过滤）
+     * @brief 收集当前索引下的所有案件
      * @param out 输出容器，追加写入
      * @param dis_time 过滤条件：当 (系统当前日期 - judge_date) <= dis_time 时保留
      */
@@ -1123,7 +1167,11 @@ public:
                 return false;
             change_judge = true;
         }
-
+        if (!assign_date_.empty() && !judge_date_.empty())
+        {
+            if (new_judge < new_assign)
+                return false;
+        }
         // 三个“人名字段”最终值不能重复（按最终写入值判定；空串不参与比较）
         const std::string final_client = client_.empty() ? old_client : client_;
         const std::string final_counterpart = counterpart_.empty() ? old_counterpart : counterpart_;

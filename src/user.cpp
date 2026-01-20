@@ -1,36 +1,50 @@
 #include "../include/user.hpp"
 
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <sys/types.h>
 
-namespace {
-int root_pos() {
-    return 2 * static_cast<int>(sizeof(int));
+namespace
+{
+    constexpr const char kSalt[] = "sjtu_case_salt";
 }
 
-std::string &selected_case_id_singleton() {
-    static std::string selected;
-    return selected;
+std::string UserManager::HashPassword(const std::string &password_)
+{
+    uint64_t hash = 5381;
+    for (unsigned char c: kSalt)
+        hash = (hash * 33u) + c;
+    for (unsigned char c: password_)
+        hash = (hash * 33u) + c;
+    return std::to_string(hash);
 }
+
+namespace
+{
+    int root_pos() { return 2 * static_cast<int>(sizeof(int)); }
+
+    std::string &selected_case_id_singleton()
+    {
+        static std::string selected;
+        return selected;
+    }
 } // namespace
 
 UserManager::UserManager()
 {
-    userDatabase.initialise("userData");
+    userDatabase.initialise(resolve_data_path("data/userData"));
     // 初始化时保证存在默认管理员账户 root（单用户模型）
     if (!count())
     {
-        user admin("88888888", 7);
+        user admin(HashPassword("88888888"), 7);
         userDatabase.write(admin);
     }
 }
 
-bool UserManager::count()
-{
-    return userDatabase.end() > root_pos();
-}
+bool UserManager::count() { return userDatabase.end() > root_pos(); }
 
 
 // 用户登录
@@ -46,9 +60,8 @@ bool UserManager::login(const std::string &userID_, const std::string &password_
     user temp{};
     if (!userDatabase.read(temp, root_pos()))
         return false;
-
     // 只允许输入正确密码登录
-    if (password_.empty() || password_ != temp.password)
+    if (password_.empty() || HashPassword(password_) != temp.password)
         return false;
 
     currentUser = temp;
@@ -103,27 +116,22 @@ bool UserManager::passwd(const std::string &userID_, const std::string &cur_Pass
 
     // 验证旧密码（如果提供）
     if (!cur_Password_.empty())
-        if (cur_Password_ != temp.password)
+        if (HashPassword(cur_Password_) != temp.password)
             return false;
-        
-    std::snprintf(temp.password, sizeof(temp.password), "%s", new_Password_.c_str());
+
+    const std::string new_hash = HashPassword(new_Password_);
+    std::snprintf(temp.password, sizeof(temp.password), "%s", new_hash.c_str());
     userDatabase.update(temp, root_pos());
-    std::snprintf(currentUser.password, sizeof(currentUser.password), "%s", new_Password_.c_str());
+    std::snprintf(currentUser.password, sizeof(currentUser.password), "%s", new_hash.c_str());
     return true;
 }
 
 // 获取当前登录用户
 user &UserManager::getCurrentUser() { return currentUser; }
 
-std::string &UserManager::getSelectedCaseId()
-{
-    return selected_case_id_singleton();
-}
+std::string &UserManager::getSelectedCaseId() { return selected_case_id_singleton(); }
 
-bool UserManager::is_valid_to_getSelectedCaseId()
-{
-    return currentUser.privilegeLevel >= 1;
-}
+bool UserManager::is_valid_to_getSelectedCaseId() { return currentUser.privilegeLevel >= 1; }
 
 void UserManager::exit()
 {

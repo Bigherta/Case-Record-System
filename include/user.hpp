@@ -15,7 +15,7 @@ public:
     // 用于为未来可能的多字节字符（如 UTF-8 中文）预留空间。
     static constexpr std::size_t kStdPasswordMaxLen = 30;
     static constexpr std::size_t kBufPassword = kStdPasswordMaxLen * 4 + 1;
-    char password[kBufPassword]{};
+    char password[kBufPassword]{}; // 存储盐化哈希后的密码字符串
     int privilegeLevel = 0; // 0: visitor, 7: manager
     user() {}
     user(const std::string &password_, int privilegeLevel_ = 0) : privilegeLevel(privilegeLevel_)
@@ -32,6 +32,8 @@ public:
      */
     UserManager();
 
+    // 返回经过固定盐处理的 djb2 风格哈希（字符串形式）
+    std::string HashPassword(const std::string &password_);
 
     bool count();
     /**

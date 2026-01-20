@@ -26,6 +26,23 @@ target_include_directories(code
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+add_executable(server
+  src/http_server.cpp
+  src/user.cpp
+  src/case.cpp
+  src/date.cpp
+)
+
+target_include_directories(server
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/web
+)
+
+if (NOT MSVC)
+  target_link_libraries(server PRIVATE pthread)
+endif()
+
 # Reasonable warnings (kept minimal to avoid breaking OJ builds)
 if (MSVC)
   target_compile_options(code PRIVATE /W4)

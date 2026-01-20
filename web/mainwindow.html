@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>卷宗数据库面板</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f7fbff;
+      --panel: rgba(255, 255, 255, 0.95);
+      --panel-2: rgba(255, 255, 255, 0.9);
+      --border: rgba(15, 23, 42, 0.08);
+      --text: #0f172a;
+      --muted: #4b5563;
+      --accent: #2563eb;
+      --accent-2: #93c5fd;
+      --danger: #ef4444;
+      --shadow: 0 18px 40px rgba(37, 99, 235, 0.16);
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 15% 20%, rgba(147, 197, 253, 0.35), transparent 40%),
+                  radial-gradient(circle at 85% 10%, rgba(59, 130, 246, 0.25), transparent 45%),
+                  linear-gradient(135deg, #e8f1ff 0%, #f7fbff 60%, #ffffff 100%);
+      color: var(--text);
+      font-family: "Space Grotesk", "Noto Sans SC", sans-serif;
+      padding: 20px;
+    }
+    .page {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 18px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+      animation: floatIn 0.6s ease;
+    }
+    .brand {
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: #1d4ed8;
+      background: linear-gradient(120deg, #ffffff, #dbeafe);
+      border: 1px solid #bfdbfe;
+      font-weight: 700;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.05fr 1.65fr 1.2fr;
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+      animation: floatIn 0.7s ease;
+    }
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s;
+      z-index: 100;
+    }
+    .modal-overlay.open { opacity: 1; pointer-events: auto; }
+    .modal {
+      background: #fff; padding: 24px; border-radius: 12px;
+      width: 320px; box-shadow: 0 20px 50px rgba(0,0,0,0.2);
+      transform: scale(0.95); transition: transform 0.2s;
+    }
+    .modal-overlay.open .modal { transform: scale(1); }
+    .modal h3 { margin: 0 0 16px 0; font-size: 18px; }
+    .card-title {
+      font-weight: 600;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title-left { display: flex; align-items: center; gap: 8px; }
+    .icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(140deg, #1d4ed8 0%, #e8f1ff 100%);
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.72);
+    }
+    .icon svg { width: 16px; height: 16px; fill: #0b1221; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    label { font-size: 13px; color: var(--muted); }
+    input, select, button, textarea {
+      font-family: inherit;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      outline: none;
+      transition: border 0.2s, transform 0.15s;
+    }
+    input:focus, textarea:focus, select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(42, 209, 163, 0.14);
+    }
+    input.invalid, textarea.invalid, select.invalid {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+    }
+    .field-error {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--danger);
+      display: none;
+      line-height: 1.2;
+    }
+    .field-error.show { display: block; }
+    textarea { resize: vertical; min-height: 72px; }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      background: #ffffff;
+      color: var(--text);
+      border: 1px solid var(--text);
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.08);
+    }
+    button.ghost {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      box-shadow: none;
+    }
+    button.danger { background: #ffffff; color: var(--text); border-color: var(--text); }
+    button:hover { transform: translateY(-1px); }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .slider-row { display: flex; align-items: center; gap: 10px; }
+    input[type="range"] { accent-color: var(--accent); width: 100%; }
+    .table {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .table-head, .row {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr 1fr 1fr 1fr 1fr 1fr 0.8fr;
+      gap: 8px;
+      padding: 10px 12px;
+      align-items: center;
+    }
+    /* 仅对前四列（卷宗号/当事人/对方/第三方）启用省略号，避免日期/状态等被裁剪 */
+    .table-head > div:nth-child(-n+4),
+    .row > div:nth-child(-n+4) {
+      min-width: 0; /* Grid 子项默认 min-width:auto，会被长文本撑开 */
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tooltip {
+      position: fixed;
+      z-index: 1000;
+      max-width: min(520px, calc(100vw - 24px));
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      background: rgba(255, 255, 255, 0.98);
+      color: var(--text);
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+      backdrop-filter: blur(10px);
+      font-size: 13px;
+      line-height: 1.35;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      display: none;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .tooltip.show {
+      display: block;
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .table-head {
+      background: rgba(37, 99, 235, 0.06);
+      font-size: 13px;
+      color: var(--muted);
+      letter-spacing: 0.3px;
+    }
+    .table-body { max-height: 500px; overflow: auto; }
+    .row {
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .row:hover { background: rgba(255, 255, 255, 0.03); }
+    .row.active { background: rgba(42, 209, 163, 0.08); border-left: 3px solid var(--accent); }
+    .status-bar {
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--panel);
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge { padding: 3px 8px; border-radius: 10px; font-size: 12px; }
+    .badge.green { background: rgba(37, 99, 235, 0.18); color: var(--text); }
+    .badge.amber { background: rgba(147, 197, 253, 0.32); color: var(--text); }
+    .badge.red { background: rgba(239, 68, 68, 0.18); color: var(--text); }
+    .login-box { padding: 12px; border: 1px dashed var(--border); border-radius: 10px; }
+    .flex { display: flex; gap: 10px; flex-wrap: wrap; }
+    @keyframes floatIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media (max-width: 1080px) {
+      .layout { grid-template-columns: 1fr; }
+      .table-head, .row {
+        grid-template-columns: repeat(2, 1fr);
+        grid-auto-rows: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="pill">CaseFlow</span>
+        <div>卷宗数据库前端</div>
+      </div>
+      <div id="sessionInfo" class="muted">未登录</div>
+    </header>
+
+    <main class="layout">
+      <section class="card">
+        <div class="card-title">
+          <span>筛选案件</span>
+          <span class="muted">快速定位案件</span>
+        </div>
+        <div class="field">
+          <label>按卷宗号</label>
+          <input id="filterCaseId" placeholder="例如: 2025-A-001" />
+        </div>
+        <div class="field">
+          <label>按当事人 / 对方 / 第三方</label>
+          <input id="filterName" placeholder="输入任一名字，支持部分匹配" />
+        </div>
+        <div class="field">
+          <label>结案时间窗口（年）</label>
+          <input id="filterYears" type="number" min="0" step="1" value="1" placeholder="例如 1" />
+          <span id="filterYearsLabel" class="badge amber">1 年</span>
+        </div>
+        <div class="btn-row">
+          <button id="btnSearch">搜索</button>
+          <button id="btnFilterReset" class="ghost">重置</button>
+        </div>
+        <div class="login-box" style="margin-top:12px;">
+          <div class="muted" style="margin-bottom:6px;">登录</div>
+          <div class="field">
+            <label>密码</label>
+            <input id="loginPass" type="password" placeholder="请输入密码" />
+          </div>
+          <div class="btn-row">
+            <button id="btnLogin">登录</button>
+            <button id="btnLogout" class="ghost" style="display:none">登出</button>
+            <button id="btnPasswd" class="ghost" style="display:none">改密</button>
+          </div>
+          <div id="loginHint" class="muted" style="margin-top:6px;">未连接后端时，登录状态仅本地模拟。</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>案件列表</span>
+          <span id="countLabel" class="badge amber">0 条</span>
+        </div>
+        <div class="table">
+          <div class="table-head">
+            <div>卷宗号</div><div>当事人</div><div>对方</div><div>第三方</div>
+            <div>委托日</div><div>结案日</div><div>节点</div><div>状态</div>
+          </div>
+          <div id="caseRows" class="table-body"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>案件详情 / 编辑</span>
+          <span id="selectedLabel" class="muted">未选中</span>
+        </div>
+        <div class="field">
+          <label>卷宗号（必填）</label>
+          <input id="caseIdInput" placeholder="必填" />
+        </div>
+        <div class="field">
+          <label>当事人</label>
+          <input id="clientInput" placeholder="例如 张三" />
+        </div>
+        <div class="field">
+          <label>对方当事人</label>
+          <input id="counterInput" placeholder="例如 李四" />
+        </div>
+        <div class="field">
+          <label>第三方</label>
+          <input id="thirdInput" placeholder="例如 王五" />
+        </div>
+        <div class="flex">
+          <div class="field" style="flex:1;">
+            <label>委托日期 (yyyy-mm-dd)</label>
+            <input id="assignInput" placeholder="2025-01-01" />
+          </div>
+          <div class="field" style="flex:1;">
+            <label>结案日期 (yyyy-mm-dd)</label>
+            <input id="judgeInput" placeholder="2025-06-01" />
+          </div>
+        </div>
+        <div class="field">
+          <label>当前节点</label>
+          <input id="timenodeInput" placeholder="一审 / 二审 / 执行 等" />
+        </div>
+        <div class="field">
+          <label>状态</label>
+          <select id="closedInput">
+            <option value="0">未结案</option>
+            <option value="1">已结案</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button id="btnReset" class="ghost">重置</button>
+          <button id="btnSave" class="ghost">保存修改</button>
+        </div>
+      </section>
+    </main>
+
+    <footer id="statusBar" class="status-bar">
+      <span class="badge green">Ready</span>
+      <span>就绪</span>
+    </footer>
+  </div>
+
+  <div id="passwdModal" class="modal-overlay">
+    <div class="modal">
+      <h3>修改密码</h3>
+      <div class="field">
+        <label>旧密码</label>
+        <input type="password" id="oldPass" />
+      </div>
+      <div class="field">
+        <label>新密码</label>
+        <input type="password" id="newPass" />
+      </div>
+      <div class="field">
+        <label>确认新密码</label>
+        <input type="password" id="confirmPass" />
+      </div>
+      <div class="btn-row" style="justify-content: flex-end; margin-top: 16px;">
+        <button id="btnCancelPasswd" class="ghost">取消</button>
+        <button id="btnConfirmPasswd">确认修改</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="hoverTooltip" class="tooltip" aria-hidden="true"></div>
+
+  <script>
+    const query = new URLSearchParams(window.location.search);
+    const USE_MOCK = query.get("mock") === "1"; // 默认走后端，mock 可用 ?mock=1 启用
+    const API_BASE = query.get("api") || "/api";
+
+    const readErrorMessage = async (res, fallback) => {
+      try {
+        const data = await res.json();
+        return data?.error || data?.msg || fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const fetchJson = async (url, options, fallbackError) => {
+      const res = await fetch(url, options);
+      if (!res.ok) {
+        const msg = await readErrorMessage(res, fallbackError);
+        throw new Error(msg);
+      }
+      return res.json();
+    };
+
+    const state = {
+      user: null,
+      cases: [],
+      filtered: [],
+      selectedId: "",
+    };
+
+    const mockCases = [];
+
+    const el = (id) => document.getElementById(id);
+    const setStatus = (msg, tone = "info") => {
+      const badgeClass = tone === "error" ? "red" : tone === "warn" ? "amber" : "green";
+      el("statusBar").innerHTML = '<span class="badge ' + badgeClass + '">' + tone + '</span><span>' + msg + '</span>';
+    };
+
+    const ensureFieldError = (inputEl) => {
+      const field = inputEl.closest(".field");
+      if (!field) return null;
+      let hint = field.querySelector(".field-error");
+      if (!hint) {
+        hint = document.createElement("div");
+        hint.className = "field-error";
+        hint.textContent = "输入非法";
+        field.appendChild(hint);
+      }
+      return hint;
+    };
+
+    const setFieldInvalid = (inputId, invalid) => {
+      const inputEl = el(inputId);
+      if (!inputEl) return;
+      const hint = ensureFieldError(inputEl);
+      if (invalid) {
+        inputEl.classList.add("invalid");
+        if (hint) hint.classList.add("show");
+      } else {
+        inputEl.classList.remove("invalid");
+        if (hint) hint.classList.remove("show");
+      }
+    };
+
+    // ===== 输入合法性校验（与后端 storage<IdTag>::modify_case 约束对齐） =====
+    const isVisibleAsciiNoQuote = (s, maxLen) => {
+      if (!s) return false;
+      if (s.length > maxLen) return false;
+      for (let i = 0; i < s.length; i++) {
+        const code = s.charCodeAt(i);
+        if (code < 33 || code > 126) return false;
+        if (code === 34) return false; // '"'
+      }
+      return true;
+    };
+
+    const isHanzi = (cp) => {
+      return (
+        (cp >= 0x4E00 && cp <= 0x9FFF) ||
+        (cp >= 0x3400 && cp <= 0x4DBF) ||
+        (cp >= 0x20000 && cp <= 0x2A6DF) ||
+        (cp >= 0x2A700 && cp <= 0x2B73F) ||
+        (cp >= 0x2B740 && cp <= 0x2B81F) ||
+        (cp >= 0x2B820 && cp <= 0x2CEAF) ||
+        (cp >= 0x2CEB0 && cp <= 0x2EBEF) ||
+        (cp >= 0x30000 && cp <= 0x3134F) ||
+        (cp >= 0x31350 && cp <= 0x323AF)
+      );
+    };
+
+    const isSpecial = (cp) => cp === 0x00B7 || cp === 0x2014 || cp === 0xFF08 || cp === 0xFF09 || cp === 0xFF1A;
+
+    const isChineseValid = (s, maxChars) => {
+      if (!s) return false;
+      let count = 0;
+      for (const ch of s) {
+        const cp = ch.codePointAt(0);
+        if (cp === 34) return false;
+        if (cp >= 33 && cp <= 126) {
+          // visible ASCII
+        } else if (isSpecial(cp) || isHanzi(cp)) {
+          // ok
+        } else {
+          return false;
+        }
+        count++;
+        if (count > maxChars) return false;
+      }
+      return true;
+    };
+
+    const parseDateLoose = (s) => {
+      // yyyy-m-d or yyyy-mm-dd
+      const m = /^([0-9]{1,4})-([0-9]{1,2})-([0-9]{1,2})$/.exec(s);
+      if (!m) return null;
+      const y = Number(m[1]);
+      const mo = Number(m[2]);
+      const d = Number(m[3]);
+      if (!(y >= 1 && y <= 9999)) return null;
+      if (!(mo >= 1 && mo <= 12)) return null;
+      const daysInMonth = (yy, mm) => {
+        const md = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        if (mm === 2) {
+          const leap = (yy % 400 === 0) || (yy % 4 === 0 && yy % 100 !== 0);
+          return md[mm] + (leap ? 1 : 0);
+        }
+        return md[mm];
+      };
+      if (!(d >= 1 && d <= daysInMonth(y, mo))) return null;
+      return { y, mo, d };
+    };
+
+    const compareDateObj = (a, b) => {
+      if (a.y !== b.y) return a.y - b.y;
+      if (a.mo !== b.mo) return a.mo - b.mo;
+      return a.d - b.d;
+    };
+
+    const validateRightField = (inputId) => {
+      const v = el(inputId).value.trim();
+      let ok = true;
+      if (inputId === "caseIdInput") {
+        ok = isVisibleAsciiNoQuote(v, 60);
+      } else if (inputId === "clientInput" || inputId === "counterInput" || inputId === "thirdInput") {
+        ok = !v || isChineseValid(v, 60);
+      } else if (inputId === "timenodeInput") {
+        ok = !v || isChineseValid(v, 13);
+      } else if (inputId === "assignInput" || inputId === "judgeInput") {
+        ok = !v || !!parseDateLoose(v);
+      }
+
+      setFieldInvalid(inputId, !ok);
+      return ok;
+    };
+
+    const validateRightFormForSave = () => {
+      const ids = ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput", "timenodeInput"];
+      let ok = true;
+      for (const id of ids) ok = validateRightField(id) && ok;
+
+      // 额外规则：三个人名字段最终值不能重复（按当前输入判定；空串不参与）
+      const c1 = el("clientInput").value.trim();
+      const c2 = el("counterInput").value.trim();
+      const c3 = el("thirdInput").value.trim();
+      if (c1 && c2 && c1 === c2) {
+        setFieldInvalid("clientInput", true);
+        setFieldInvalid("counterInput", true);
+        ok = false;
+      }
+      if (c1 && c3 && c1 === c3) {
+        setFieldInvalid("clientInput", true);
+        setFieldInvalid("thirdInput", true);
+        ok = false;
+      }
+      if (c2 && c3 && c2 === c3) {
+        setFieldInvalid("counterInput", true);
+        setFieldInvalid("thirdInput", true);
+        ok = false;
+      }
+
+      // 额外规则：若两个日期都填写，judge_date 不能早于 assign_date
+      const a = el("assignInput").value.trim();
+      const j = el("judgeInput").value.trim();
+      if (a && j) {
+        const ad = parseDateLoose(a);
+        const jd = parseDateLoose(j);
+        if (!ad || !jd || compareDateObj(jd, ad) < 0) {
+          setFieldInvalid("assignInput", true);
+          setFieldInvalid("judgeInput", true);
+          ok = false;
+        }
+      }
+
+      return ok;
+    };
+
+    // ===== 表格 hover 提示（延迟 1s 显示完整内容） =====
+    const tooltip = {
+      el: null,
+      timer: null,
+      activeTarget: null,
+      lastPos: { x: 0, y: 0 },
+    };
+
+    const initHoverTooltip = () => {
+      tooltip.el = el("hoverTooltip");
+      if (!tooltip.el) return;
+
+      const hide = () => {
+        if (tooltip.timer) {
+          clearTimeout(tooltip.timer);
+          tooltip.timer = null;
+        }
+        tooltip.activeTarget = null;
+        tooltip.el.classList.remove("show");
+        tooltip.el.setAttribute("aria-hidden", "true");
+      };
+
+      const place = (x, y) => {
+        const pad = 12;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+
+        // 先放到鼠标右下角，随后做边界修正
+        tooltip.el.style.left = Math.min(vw - pad, x + pad) + "px";
+        tooltip.el.style.top = Math.min(vh - pad, y + pad) + "px";
+
+        // 需要可见尺寸来校正
+        const rect = tooltip.el.getBoundingClientRect();
+        let left = x + pad;
+        let top = y + pad;
+        if (left + rect.width + pad > vw) left = Math.max(pad, vw - rect.width - pad);
+        if (top + rect.height + pad > vh) top = Math.max(pad, vh - rect.height - pad);
+        tooltip.el.style.left = left + "px";
+        tooltip.el.style.top = top + "px";
+      };
+
+      const show = (text, x, y) => {
+        tooltip.el.textContent = text;
+        tooltip.el.setAttribute("aria-hidden", "false");
+        tooltip.el.classList.add("show");
+        place(x, y);
+      };
+
+      // 事件委托：仅对中间案件列表单元格生效
+      const rows = el("caseRows");
+      if (!rows) return;
+
+      rows.addEventListener("mousemove", (evt) => {
+        tooltip.lastPos = { x: evt.clientX, y: evt.clientY };
+        if (tooltip.el.classList.contains("show")) place(evt.clientX, evt.clientY);
+      });
+
+      rows.addEventListener("mouseover", (evt) => {
+        const cell = evt.target instanceof Element ? evt.target.closest(".row > div") : null;
+        if (!cell || !rows.contains(cell)) return;
+
+        // 仅前四列需要悬停显示完整内容
+        const parent = cell.parentElement;
+        const idx = parent ? Array.prototype.indexOf.call(parent.children, cell) + 1 : 0;
+        if (idx < 1 || idx > 4) return;
+
+        hide();
+        tooltip.activeTarget = cell;
+        const text = (cell.textContent || "").trim();
+        if (!text || text === "—") return;
+
+        // 仅当被省略（或文本较长）时显示提示
+        const shouldShow = cell.scrollWidth > cell.clientWidth || text.length > 16;
+        if (!shouldShow) return;
+
+        tooltip.timer = setTimeout(() => {
+          if (tooltip.activeTarget !== cell) return;
+          show(text, tooltip.lastPos.x, tooltip.lastPos.y);
+        }, 1000);
+      });
+
+      rows.addEventListener("mouseout", (evt) => {
+        const cell = evt.target instanceof Element ? evt.target.closest(".row > div") : null;
+        if (!cell) return;
+        hide();
+      });
+
+      // 任意滚动/点击时都隐藏，避免残留
+      window.addEventListener("scroll", hide, true);
+      window.addEventListener("resize", hide);
+      document.addEventListener("click", hide);
+    };
+
+    const daysBetweenToday = (dateStr) => {
+      if (!dateStr) return Infinity;
+      const target = new Date(dateStr);
+      if (isNaN(target.getTime())) return Infinity;
+      const today = new Date();
+      const diff = Math.floor((today - target) / (1000 * 60 * 60 * 24));
+      return diff;
+    };
+
+    const renderList = () => {
+      const wrap = el("caseRows");
+      wrap.innerHTML = "";
+      state.filtered.forEach((c) => {
+        const row = document.createElement("div");
+        row.className = "row" + (state.selectedId === c.case_id ? " active" : "");
+        row.innerHTML = `
+          <div>${c.case_id}</div>
+          <div>${c.client || "—"}</div>
+          <div>${c.counterpart || "—"}</div>
+          <div>${c.third_party || "—"}</div>
+          <div>${c.assign_date || "—"}</div>
+          <div>${c.judge_date || "—"}</div>
+          <div>${c.timenode || "—"}</div>
+          <div>${c.is_closed ? "已结案" : "未结案"}</div>
+        `;
+        row.onclick = () => selectCase(c.case_id);
+        wrap.appendChild(row);
+      });
+      el("countLabel").textContent = `${state.filtered.length} 条`;
+    };
+
+    const applyFilters = () => {
+      const idKey = el("filterCaseId").value.trim().toLowerCase();
+      const nameKey = el("filterName").value.trim();
+      const years = Number(el("filterYears").value || 0);
+      const days = years > 0 ? years * 365 : Infinity;
+      el("filterYearsLabel").textContent = years > 0 ? `${years} 年` : "不限";
+
+      state.filtered = state.cases.filter((c) => {
+        const matchId = !idKey || c.case_id.toLowerCase().includes(idKey);
+        const matchName =
+          !nameKey ||
+          [c.client, c.counterpart, c.third_party].some((n) => (n || "").toLowerCase().includes(nameKey.toLowerCase()));
+        const within = daysBetweenToday(c.judge_date) <= days;
+        return matchId && matchName && within;
+      });
+      renderList();
+    };
+
+    const selectCase = (caseId) => {
+      state.selectedId = caseId;
+      const found = state.cases.find((c) => c.case_id === caseId);
+      if (found) fillForm(found);
+      el("selectedLabel").textContent = caseId ? `选中: ${caseId}` : "未选中";
+      renderList();
+    };
+
+    const fillForm = (c) => {
+      el("caseIdInput").value = c.case_id || "";
+      el("clientInput").value = c.client || "";
+      el("counterInput").value = c.counterpart || "";
+      el("thirdInput").value = c.third_party || "";
+      el("assignInput").value = c.assign_date || "";
+      el("judgeInput").value = c.judge_date || "";
+      el("timenodeInput").value = c.timenode || "";
+      el("closedInput").value = c.is_closed ? "1" : "0";
+    };
+
+    const readForm = () => ({
+      case_id: el("caseIdInput").value.trim(),
+      client: el("clientInput").value.trim(),
+      counterpart: el("counterInput").value.trim(),
+      third_party: el("thirdInput").value.trim(),
+      assign_date: el("assignInput").value.trim(),
+      judge_date: el("judgeInput").value.trim(),
+      timenode: el("timenodeInput").value.trim(),
+      is_closed: el("closedInput").value === "1",
+    });
+
+    const api = {
+      async login(user, pass) {
+        return fetchJson(
+          `${API_BASE}/login`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user, password: pass }),
+          },
+          "登录失败"
+        );
+      },
+      async logout() {
+        await fetchJson(`${API_BASE}/logout`, { method: "POST" }, "登出失败");
+      },
+      async list(params) {
+        const url = new URL(`${API_BASE}/cases`, window.location.origin);
+        Object.entries(params || {}).forEach(([k, v]) => v && url.searchParams.set(k, v));
+        return fetchJson(url, undefined, "获取失败");
+      },
+      async select(caseId) {
+        return fetchJson(
+          `${API_BASE}/select`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ case_id: caseId }),
+          },
+          "选中失败"
+        );
+      },
+      async save(payload) {
+        return fetchJson(
+          `${API_BASE}/case`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+          "保存失败"
+        );
+      },
+      async passwd(oldP, newP) {
+        return fetchJson(
+          `${API_BASE}/passwd`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ old_password: oldP, new_password: newP }),
+          },
+          "修改密码失败"
+        );
+      },
+    };
+
+    const updateLoginUI = (isLoggedIn) => {
+      el("btnLogin").style.display = isLoggedIn ? "none" : "";
+      el("btnLogout").style.display = isLoggedIn ? "" : "none";
+      el("btnPasswd").style.display = isLoggedIn ? "" : "none";
+      el("loginPass").value = "";
+    };
+
+    const loadCases = async () => {
+      if (USE_MOCK) {
+        state.cases = [...mockCases];
+        state.filtered = [...state.cases];
+        renderList();
+        setStatus("使用 mock 数据", "info");
+        return;
+      }
+      try {
+        const data = await api.list({});
+        state.cases = data.cases || [];
+        state.filtered = [...state.cases];
+        renderList();
+        setStatus("已从后端拉取案件", "info");
+      } catch (e) {
+        // 最常见原因：后端要求先登录（401），此处给更明确提示
+        const msg = (e && e.message) || "获取失败";
+        setStatus(msg === "not logged in" ? "未登录：请先输入密码并点击登录，再拉取案件" : msg, "error");
+      }
+    };
+
+    const handleLogin = async () => {
+      const user = "root";
+      const pass = el("loginPass").value;
+      if (USE_MOCK) {
+        state.user = { user, mock: true };
+        el("sessionInfo").textContent = `本地登录: ${user}`;
+        setStatus("本地登录成功 (mock)", "info");
+        return;
+      }
+      try {
+        await api.login(user, pass);
+        state.user = { user, mock: false };
+        el("sessionInfo").textContent = `已登录: ${user}`;
+        setStatus("登录成功", "info");
+        updateLoginUI(true);
+        await loadCases();
+        applyFilters();
+      } catch (e) {
+        setStatus(e.message, "error");
+      }
+    };
+
+    const handleLogout = async () => {
+      if (USE_MOCK) {
+        state.user = null;
+        el("sessionInfo").textContent = "未登录";
+        setStatus("已登出 (mock)", "info");
+        updateLoginUI(false);
+        return;
+      }
+      try {
+        await api.logout();
+        state.user = null;
+        el("sessionInfo").textContent = "未登录";
+        setStatus("已登出", "info");
+        updateLoginUI(false);
+        state.cases = [];
+        state.filtered = [];
+        state.selectedId = "";
+        renderList();
+      } catch (e) {
+        setStatus(e.message, "error");
+      }
+    };
+
+    const handleSave = async () => {
+      if (!validateRightFormForSave()) {
+        setStatus("存在非法输入，请先修正", "error");
+        // 尝试聚焦到第一个非法输入框
+        const firstInvalid = document.querySelector("input.invalid, textarea.invalid, select.invalid");
+        if (firstInvalid) firstInvalid.focus();
+        return;
+      }
+      const payload = readForm();
+      if (!payload.case_id) {
+        setStatus("卷宗号必填", "error");
+        return;
+      }
+
+      // 自动选中逻辑：如果当前输入的卷宗号与已选中的不一致，先尝试选中
+      if (payload.case_id !== state.selectedId) {
+        try {
+          if (!USE_MOCK) await api.select(payload.case_id);
+          state.selectedId = payload.case_id;
+          el("selectedLabel").textContent = `选中: ${payload.case_id}`;
+        } catch (e) {
+          setStatus("自动选中失败: " + e.message, "error");
+          return;
+        }
+      }
+
+      if (USE_MOCK) {
+        const idx = state.cases.findIndex((c) => c.case_id === payload.case_id);
+        if (idx === -1) state.cases.push(payload);
+        else state.cases[idx] = payload;
+        applyFilters();
+        selectCase(payload.case_id);
+        setStatus("已保存 (mock)", "info");
+        return;
+      }
+      try {
+        await api.save(payload);
+        await loadCases();
+        selectCase(payload.case_id);
+        setStatus("已保存修改", "info");
+      } catch (e) {
+        setStatus(e.message, "error");
+      }
+    };
+
+    const handleReset = () => {
+      // 始终清空右侧表单（不再保留“选中/新建”逻辑）
+      el("caseIdInput").value = "";
+      el("clientInput").value = "";
+      el("counterInput").value = "";
+      el("thirdInput").value = "";
+      el("assignInput").value = "";
+      el("judgeInput").value = "";
+      el("timenodeInput").value = "";
+      el("closedInput").value = "0";
+      state.selectedId = "";
+      el("selectedLabel").textContent = "未选中";
+      ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput", "timenodeInput", "closedInput"].forEach(
+        (id) => setFieldInvalid(id, false)
+      );
+      renderList();
+      setStatus("右侧表单已重置", "info");
+    };
+
+    const toggleModal = (open) => {
+        const modal = el("passwdModal");
+        if (open) modal.classList.add("open");
+        else modal.classList.remove("open");
+        el("oldPass").value = "";
+        el("newPass").value = "";
+        el("confirmPass").value = "";
+    };
+
+    const handleConfirmPasswd = async () => {
+        const oldP = el("oldPass").value;
+        const newP = el("newPass").value;
+        const confP = el("confirmPass").value;
+
+        if (!newP) return setStatus("新密码不能为空", "error");
+        if (newP !== confP) return setStatus("两次新密码输入不一致", "error");
+
+        if (USE_MOCK) {
+            setStatus("密码已修改 (mock)", "info");
+            toggleModal(false);
+            return;
+        }
+        try {
+            await api.passwd(oldP, newP);
+            setStatus("密码修改成功", "info");
+            toggleModal(false);
+        } catch (e) {
+            setStatus(e.message, "error");
+        }
+    };
+
+    const wireEvents = () => {
+      el("btnSearch").onclick = applyFilters;
+      el("btnFilterReset").onclick = () => {
+        el("filterCaseId").value = "";
+        el("filterName").value = "";
+        el("filterYears").value = 0;
+        el("filterYearsLabel").textContent = "不限";
+        applyFilters();
+      };
+      el("filterYears").oninput = applyFilters;
+      el("btnLogin").onclick = handleLogin;
+      el("btnLogout").onclick = handleLogout;
+      el("btnPasswd").onclick = () => toggleModal(true);
+      el("btnCancelPasswd").onclick = () => toggleModal(false);
+      el("btnConfirmPasswd").onclick = handleConfirmPasswd;
+      el("btnReset").onclick = handleReset;
+      el("btnSave").onclick = handleSave;
+
+      // 右侧表单：离开输入框时校验，非法则就地提示“输入非法”
+      ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput", "timenodeInput"].forEach((id) => {
+        el(id).addEventListener("blur", () => validateRightField(id));
+        el(id).addEventListener("input", () => setFieldInvalid(id, false));
+      });
+    };
+
+    const init = async () => {
+      wireEvents();
+      initHoverTooltip();
+      await loadCases();
+      applyFilters();
+    };
+
+    document.addEventListener("DOMContentLoaded", init);
+  </script>
+</body>
+</html>
