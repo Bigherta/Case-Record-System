@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -20,6 +21,25 @@ using std::fstream;
 using std::string;
 
 
+inline std::filesystem::path windows_case_data_system_dir()
+{
+#ifdef _WIN32
+    std::filesystem::path base;
+    if (const char *local = std::getenv("LOCALAPPDATA"))
+        base = std::filesystem::path(local);
+    else if (const char *roaming = std::getenv("APPDATA"))
+        base = std::filesystem::path(roaming);
+    else
+        base = std::filesystem::current_path();
+
+    // %LOCALAPPDATA%\CaseDataSystem
+    return base / "CaseDataSystem";
+#else
+    return {};
+#endif
+}
+
+
 /**
  * @brief 尝试在当前目录及上级目录寻找 data 文件夹，从而解析出以项目根目录为基准的绝对路径
  * @param path 原始路径（预期以 "data/" 开头）
@@ -32,7 +52,26 @@ inline std::string resolve_data_path(const std::string &path)
     if (p.is_absolute() || path.find("data/") != 0)
         return path;
 
-    // 向上寻找 data 目录
+    // 允许通过环境变量显式指定数据目录（用于部署/调试）
+    if (const char *override_dir = std::getenv("ARCHIVEDB_DATA_DIR"))
+    {
+        std::filesystem::path base(override_dir);
+        return (base / path).string();
+    }
+
+#ifdef _WIN32
+    // Windows 默认使用 AppData\CaseDataSystem\Data，避免在仓库/构建目录散落 data 文件。
+    // 如需开发时仍使用项目根目录 data/，可设置 ARCHIVEDB_USE_REPO_DATA=1。
+    const char *use_repo = std::getenv("ARCHIVEDB_USE_REPO_DATA");
+    if (!(use_repo && std::strcmp(use_repo, "1") == 0))
+    {
+        std::filesystem::path base = windows_case_data_system_dir();
+        std::filesystem::path rel = p.lexically_relative("data");
+        return (base / "Data" / rel).string();
+    }
+#endif
+
+    // 向上寻找项目根目录标记（开发环境）
     std::filesystem::path current = std::filesystem::current_path();
     for (int i = 0; i < 10; ++i) // 最多向上找 10 层
     {
@@ -48,9 +87,32 @@ inline std::string resolve_data_path(const std::string &path)
         current = current.parent_path();
     }
 
-    // 没找到，默认用当前路径
-    std::cout << "[Storage] Warning: Root not found. Using relative path: " << path << std::endl;
-    return path;
+    // 没找到项目根目录：认为是安装/发布环境，改用用户数据目录
+    std::filesystem::path base;
+#ifdef _WIN32
+    // Windows: %LOCALAPPDATA%\CaseDataSystem\Data\...
+    base = windows_case_data_system_dir();
+    std::filesystem::path rel = p.lexically_relative("data");
+    return (base / "Data" / rel).string();
+#else
+    if (const char *xdg = std::getenv("XDG_DATA_HOME"))
+    {
+        base = std::filesystem::path(xdg);
+    }
+    else if (const char *home = std::getenv("HOME"))
+    {
+        base = std::filesystem::path(home) / ".local" / "share";
+    }
+    else
+    {
+        base = std::filesystem::current_path();
+    }
+
+    base /= "ArchiveDB";
+#endif
+
+    // 注意：MemoryRiver::initialise 会创建父目录
+    return (base / path).string();
 }
 
 /**
@@ -693,32 +755,32 @@ public:
 
         while (temp.next_block != -1)
         {
-            Case *pos;
-            if (temp.size != 0)
-                pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
-            else
+            if (temp.size == 0)
             {
-                case_.read(temp, temp.next_block);
+                if (!case_.read(temp, temp.next_block))
+                    break;
+                continue;
             }
+
+            Case *pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
             if (pos == temp.val + temp.size || !(*pos == Case(id)))
             {
-                case_.read(temp, temp.next_block);
+                if (!case_.read(temp, temp.next_block))
+                    break;
+                continue;
             }
-            else
-            {
-                std::cout << *pos;
-                return;
-            }
+
+            std::cout << *pos;
+            return;
         }
 
-        Case *pos;
-        if (temp.size != 0)
-            pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
-        else
+        if (temp.size == 0)
         {
             std::cout << '\n';
             return;
         }
+
+        Case *pos = std::lower_bound(temp.val, temp.val + temp.size, Case(id));
         if (pos == temp.val + temp.size || !(*pos == Case(id)))
         {
             std::cout << '\n';

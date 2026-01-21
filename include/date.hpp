@@ -1,14 +1,12 @@
 #pragma once
-
 #include <cstdio>
 #include <cstdlib>
-#include <endian.h>
 #include <iostream>
 
 using namespace std;
 
 /// 每个月的天数（1-based：month_days[1] 表示 1 月天数；2 月需结合闰年额外处理）
-const int month_days[] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+extern const int month_days[13];
 
 /**
  * @brief 日期类（公历）。

@@ -162,6 +162,7 @@
     button.danger { background: #ffffff; color: var(--text); border-color: var(--text); }
     button:hover { transform: translateY(-1px); }
     .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn-row.equal > button { flex: 1 1 0; }
     .slider-row { display: flex; align-items: center; gap: 10px; }
     input[type="range"] { accent-color: var(--accent); width: 100%; }
     .table {
@@ -225,6 +226,12 @@
     }
     .row:hover { background: rgba(255, 255, 255, 0.03); }
     .row.active { background: rgba(42, 209, 163, 0.08); border-left: 3px solid var(--accent); }
+    .empty-hint {
+      padding: 18px 12px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
     .status-bar {
       padding: 12px 16px;
       border-radius: var(--radius);
@@ -239,8 +246,28 @@
     .badge.green { background: rgba(37, 99, 235, 0.18); color: var(--text); }
     .badge.amber { background: rgba(147, 197, 253, 0.32); color: var(--text); }
     .badge.red { background: rgba(239, 68, 68, 0.18); color: var(--text); }
+    /* 结案时间窗口标签较长，允许换行展示 */
+    #filterYearsLabel { display: block; white-space: normal; line-height: 1.2; }
     .login-box { padding: 12px; border: 1px dashed var(--border); border-radius: 10px; }
     .flex { display: flex; gap: 10px; flex-wrap: wrap; }
+    .radio-group {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .radio-item {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      cursor: pointer;
+      user-select: none;
+    }
+    .radio-item input { margin: 0; }
     @keyframes floatIn {
       from { opacity: 0; transform: translateY(12px); }
       to { opacity: 1; transform: translateY(0); }
@@ -272,7 +299,7 @@
         </div>
         <div class="field">
           <label>按卷宗号</label>
-          <input id="filterCaseId" placeholder="例如: 2025-A-001" />
+          <input id="filterCaseId" />
         </div>
         <div class="field">
           <label>按当事人 / 对方 / 第三方</label>
@@ -280,10 +307,25 @@
         </div>
         <div class="field">
           <label>结案时间窗口（年）</label>
-          <input id="filterYears" type="number" min="0" step="1" value="1" placeholder="例如 1" />
-          <span id="filterYearsLabel" class="badge amber">1 年</span>
+          <input id="filterYears" type="number" min="1" step="1" value="" placeholder="例如 1" />
+          <span id="filterYearsLabel" class="badge amber">默认不限，输入数字按年筛选（最小 1 年）</span>
         </div>
-        <div class="btn-row">
+        <div class="field">
+          <label>状态</label>
+          <select id="filterClosed">
+            <option value="">不限</option>
+            <option value="0">未结案</option>
+            <option value="1">已结案</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>常用筛选快捷入口</label>
+          <div class="btn-row equal">
+            <button id="btnQuickOpen" class="ghost">未结案案件</button>
+            <button id="btnQuickClosed" class="ghost">已结案案件</button>
+          </div>
+        </div>
+        <div class="btn-row equal">
           <button id="btnSearch">搜索</button>
           <button id="btnFilterReset" class="ghost">重置</button>
         </div>
@@ -298,7 +340,6 @@
             <button id="btnLogout" class="ghost" style="display:none">登出</button>
             <button id="btnPasswd" class="ghost" style="display:none">改密</button>
           </div>
-          <div id="loginHint" class="muted" style="margin-top:6px;">未连接后端时，登录状态仅本地模拟。</div>
         </div>
       </section>
 
@@ -327,29 +368,33 @@
         </div>
         <div class="field">
           <label>当事人</label>
-          <input id="clientInput" placeholder="例如 张三" />
+          <input id="clientInput"/>
         </div>
         <div class="field">
           <label>对方当事人</label>
-          <input id="counterInput" placeholder="例如 李四" />
+          <input id="counterInput"/>
         </div>
         <div class="field">
           <label>第三方</label>
-          <input id="thirdInput" placeholder="例如 王五" />
+          <input id="thirdInput" placeholder="选填" />
         </div>
         <div class="flex">
           <div class="field" style="flex:1;">
             <label>委托日期 (yyyy-mm-dd)</label>
-            <input id="assignInput" placeholder="2025-01-01" />
+            <input id="assignInput" placeholder="例如 2025-01-01 或 2025-1-1" />
           </div>
           <div class="field" style="flex:1;">
             <label>结案日期 (yyyy-mm-dd)</label>
-            <input id="judgeInput" placeholder="2025-06-01" />
+            <input id="judgeInput" placeholder="例如 2025-06-01 或 2025-6-1" />
           </div>
         </div>
         <div class="field">
           <label>当前节点</label>
-          <input id="timenodeInput" placeholder="一审 / 二审 / 执行 等" />
+          <div class="radio-group" role="radiogroup" aria-label="节点快捷选择" style="margin-bottom:8px;">
+            <label class="radio-item"><input type="radio" name="stage" value="一审" />一审</label>
+            <label class="radio-item"><input type="radio" name="stage" value="二审" />二审</label>
+            <label class="radio-item"><input type="radio" name="stage" value="执行" />执行</label>
+          </div>
         </div>
         <div class="field">
           <label>状态</label>
@@ -398,7 +443,51 @@
   <script>
     const query = new URLSearchParams(window.location.search);
     const USE_MOCK = query.get("mock") === "1"; // 默认走后端，mock 可用 ?mock=1 启用
-    const API_BASE = query.get("api") || "/api";
+
+    const defaultApiBase = () => {
+      const h = window.location.hostname;
+      const p = window.location.port;
+      const proto = window.location.protocol;
+
+      // If opened as a local file, assume the backend is listening on localhost:8081.
+      if (proto === "file:") return "http://127.0.0.1:8081/api";
+
+      // 0.0.0.0 is a bind-all address, not a routable client destination.
+      // If the app was opened as http://0.0.0.0:PORT/, rewrite API base to localhost.
+      if (h === "0.0.0.0") {
+        const port = p || "8081";
+        return `http://127.0.0.1:${port}/api`;
+      }
+
+      return "/api";
+    };
+
+    const API_BASE = query.get("api") || defaultApiBase();
+
+    // If the backend started us, it passes a short-lived session id via ?sid=...
+    // We ping periodically so the backend can auto-exit when the page closes.
+    const SID = query.get("sid") || "";
+    const startHeartbeat = () => {
+      if (!SID) return;
+      const pingUrl = `${API_BASE}/ping?sid=${encodeURIComponent(SID)}`;
+
+      const ping = () => {
+        fetch(pingUrl, { method: "POST", keepalive: true }).catch(() => {});
+      };
+
+      ping();
+      setInterval(ping, 4000);
+
+      // Best-effort notify on close/refresh.
+      const byeUrl = `${API_BASE}/bye?sid=${encodeURIComponent(SID)}`;
+      window.addEventListener("pagehide", () => {
+        try {
+          navigator.sendBeacon(byeUrl, "");
+        } catch {}
+      });
+    };
+
+    startHeartbeat();
 
     const readErrorMessage = async (res, fallback) => {
       try {
@@ -446,18 +535,23 @@
       return hint;
     };
 
-    const setFieldInvalid = (inputId, invalid) => {
+    const setFieldInvalid = (inputId, invalid, msg) => {
       const inputEl = el(inputId);
       if (!inputEl) return;
       const hint = ensureFieldError(inputEl);
       if (invalid) {
         inputEl.classList.add("invalid");
-        if (hint) hint.classList.add("show");
+        if (hint) {
+          hint.textContent = msg || hint.textContent || "输入非法";
+          hint.classList.add("show");
+        }
       } else {
         inputEl.classList.remove("invalid");
         if (hint) hint.classList.remove("show");
       }
     };
+
+    const clearFieldInvalid = (inputId) => setFieldInvalid(inputId, false);
 
     // ===== 输入合法性校验（与后端 storage<IdTag>::modify_case 约束对齐） =====
     const isVisibleAsciiNoQuote = (s, maxLen) => {
@@ -533,25 +627,46 @@
       return a.d - b.d;
     };
 
+    const todayDateObj = () => {
+      const now = new Date();
+      return { y: now.getFullYear(), mo: now.getMonth() + 1, d: now.getDate() };
+    };
+
     const validateRightField = (inputId) => {
       const v = el(inputId).value.trim();
       let ok = true;
+      let msg = "输入非法";
       if (inputId === "caseIdInput") {
         ok = isVisibleAsciiNoQuote(v, 60);
+        msg = "卷宗号需为可见 ASCII（不含空格/引号），最长 60";
       } else if (inputId === "clientInput" || inputId === "counterInput" || inputId === "thirdInput") {
         ok = !v || isChineseValid(v, 60);
-      } else if (inputId === "timenodeInput") {
-        ok = !v || isChineseValid(v, 13);
+        msg = "姓名仅允许中文/常用符号/可见 ASCII，最长 60 字";
       } else if (inputId === "assignInput" || inputId === "judgeInput") {
-        ok = !v || !!parseDateLoose(v);
+        if (!v) {
+          ok = true;
+        } else {
+          const d = parseDateLoose(v);
+          if (!d) {
+            ok = false;
+            msg = "日期格式错误，应为 YYYY-M-D 或 YYYY-MM-DD";
+          } else {
+            const t = todayDateObj();
+            // 不允许晚于系统时间（禁止未来日期）
+            if (compareDateObj(d, t) > 0) {
+              ok = false;
+              msg = "日期不得晚于系统时间";
+            }
+          }
+        }
       }
 
-      setFieldInvalid(inputId, !ok);
+      setFieldInvalid(inputId, !ok, msg);
       return ok;
     };
 
     const validateRightFormForSave = () => {
-      const ids = ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput", "timenodeInput"];
+      const ids = ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput"];
       let ok = true;
       for (const id of ids) ok = validateRightField(id) && ok;
 
@@ -560,18 +675,18 @@
       const c2 = el("counterInput").value.trim();
       const c3 = el("thirdInput").value.trim();
       if (c1 && c2 && c1 === c2) {
-        setFieldInvalid("clientInput", true);
-        setFieldInvalid("counterInput", true);
+        setFieldInvalid("clientInput", true, "姓名字段不能重复");
+        setFieldInvalid("counterInput", true, "姓名字段不能重复");
         ok = false;
       }
       if (c1 && c3 && c1 === c3) {
-        setFieldInvalid("clientInput", true);
-        setFieldInvalid("thirdInput", true);
+        setFieldInvalid("clientInput", true, "姓名字段不能重复");
+        setFieldInvalid("thirdInput", true, "姓名字段不能重复");
         ok = false;
       }
       if (c2 && c3 && c2 === c3) {
-        setFieldInvalid("counterInput", true);
-        setFieldInvalid("thirdInput", true);
+        setFieldInvalid("counterInput", true, "姓名字段不能重复");
+        setFieldInvalid("thirdInput", true, "姓名字段不能重复");
         ok = false;
       }
 
@@ -582,8 +697,8 @@
         const ad = parseDateLoose(a);
         const jd = parseDateLoose(j);
         if (!ad || !jd || compareDateObj(jd, ad) < 0) {
-          setFieldInvalid("assignInput", true);
-          setFieldInvalid("judgeInput", true);
+          setFieldInvalid("judgeInput", true, "结案日期不能早于委托日期");
+          setFieldInvalid("assignInput", true, "委托日期不能晚于结案日期");
           ok = false;
         }
       }
@@ -693,22 +808,84 @@
       return diff;
     };
 
+    const DEFAULT_YEARS_LABEL = "默认不限，输入数字按年筛选（最小 1 年）";
+
+    const getYearsFilter = () => {
+      const raw = (el("filterYears").value || "").trim();
+      if (!raw) return { years: null, days: Infinity, label: DEFAULT_YEARS_LABEL };
+      const years = Math.floor(Number(raw));
+      if (!Number.isFinite(years) || years < 1) return { years: 1, days: 365, label: "1 年" };
+      return { years, days: years * 365, label: `${years} 年` };
+    };
+
+    const normalizeYearsInput = () => {
+      const v = (el("filterYears").value || "").trim();
+      if (!v) {
+        el("filterYearsLabel").textContent = DEFAULT_YEARS_LABEL;
+        return;
+      }
+      let years = Math.floor(Number(v));
+      if (!Number.isFinite(years) || years < 1) years = 1;
+      // 不能有 0 年：若用户手动输入 0，则自动纠正为 1
+      el("filterYears").value = String(years);
+      el("filterYearsLabel").textContent = `${years} 年`;
+    };
+
     const renderList = () => {
       const wrap = el("caseRows");
       wrap.innerHTML = "";
+
+      if (!state.filtered.length) {
+        const hint = state.cases.length ? "未找到符合条件的案件" : "暂无案件数据：请点击搜索加载案件";
+        wrap.innerHTML = '<div class="empty-hint">' + hint + "</div>";
+        el("countLabel").textContent = `0 条`;
+        return;
+      }
+
+      // Helper: 判断字符串是否全部为汉字
+      const isAllChinese = (s) => {
+        if (!s) return false;
+        for (const ch of s) {
+          const cp = ch.codePointAt(0);
+          if (!isHanzi(cp)) return false;
+        }
+        return true;
+      };
+
       state.filtered.forEach((c) => {
         const row = document.createElement("div");
         row.className = "row" + (state.selectedId === c.case_id ? " active" : "");
-        row.innerHTML = `
-          <div>${c.case_id}</div>
-          <div>${c.client || "—"}</div>
-          <div>${c.counterpart || "—"}</div>
-          <div>${c.third_party || "—"}</div>
-          <div>${c.assign_date || "—"}</div>
-          <div>${c.judge_date || "—"}</div>
-          <div>${c.timenode || "—"}</div>
-          <div>${c.is_closed ? "已结案" : "未结案"}</div>
-        `;
+
+        const cells = [
+          c.case_id,
+          c.client,
+          c.counterpart,
+          c.third_party,
+          c.assign_date,
+          c.judge_date,
+          c.timenode,
+          c.is_closed ? "已结案" : "未结案",
+        ];
+
+        cells.forEach((val, i) => {
+          const cell = document.createElement("div");
+          cell.textContent = val || "—";
+
+          // 对前三列：如果为全部汉字且长度不超过 4，则允许完整显示（覆盖默认的 overflow:hidden）
+          if (i >= 1 && i <= 3 && val) {
+            const charCount = Array.from(val).length;
+            if (isAllChinese(val) && charCount <= 4) {
+              cell.style.overflow = "visible";
+              cell.style.textOverflow = "clip";
+              cell.style.whiteSpace = "nowrap";
+              cell.style.minWidth = "auto";
+              cell.style.maxWidth = "none";
+            }
+          }
+
+          row.appendChild(cell);
+        });
+
         row.onclick = () => selectCase(c.case_id);
         wrap.appendChild(row);
       });
@@ -718,17 +895,18 @@
     const applyFilters = () => {
       const idKey = el("filterCaseId").value.trim().toLowerCase();
       const nameKey = el("filterName").value.trim();
-      const years = Number(el("filterYears").value || 0);
-      const days = years > 0 ? years * 365 : Infinity;
-      el("filterYearsLabel").textContent = years > 0 ? `${years} 年` : "不限";
+      const yf = getYearsFilter();
+      el("filterYearsLabel").textContent = yf.label;
+      const closed = (el("filterClosed")?.value ?? "").trim();
 
       state.filtered = state.cases.filter((c) => {
         const matchId = !idKey || c.case_id.toLowerCase().includes(idKey);
         const matchName =
           !nameKey ||
           [c.client, c.counterpart, c.third_party].some((n) => (n || "").toLowerCase().includes(nameKey.toLowerCase()));
-        const within = daysBetweenToday(c.judge_date) <= days;
-        return matchId && matchName && within;
+        const within = daysBetweenToday(c.judge_date) <= yf.days;
+        const matchClosed = !closed || String(c.is_closed ? 1 : 0) === closed;
+        return matchId && matchName && within && matchClosed;
       });
       renderList();
     };
@@ -748,20 +926,28 @@
       el("thirdInput").value = c.third_party || "";
       el("assignInput").value = c.assign_date || "";
       el("judgeInput").value = c.judge_date || "";
-      el("timenodeInput").value = c.timenode || "";
+      document.querySelectorAll('input[name="stage"]').forEach((r) => {
+        r.checked = c.timenode === r.value;
+      });
       el("closedInput").value = c.is_closed ? "1" : "0";
     };
 
-    const readForm = () => ({
-      case_id: el("caseIdInput").value.trim(),
-      client: el("clientInput").value.trim(),
-      counterpart: el("counterInput").value.trim(),
-      third_party: el("thirdInput").value.trim(),
-      assign_date: el("assignInput").value.trim(),
-      judge_date: el("judgeInput").value.trim(),
-      timenode: el("timenodeInput").value.trim(),
-      is_closed: el("closedInput").value === "1",
-    });
+    const readForm = () => {
+      let timenode = "";
+      document.querySelectorAll('input[name="stage"]').forEach((r) => {
+        if (r.checked) timenode = r.value;
+      });
+      return {
+        case_id: el("caseIdInput").value.trim(),
+        client: el("clientInput").value.trim(),
+        counterpart: el("counterInput").value.trim(),
+        third_party: el("thirdInput").value.trim(),
+        assign_date: el("assignInput").value.trim(),
+        judge_date: el("judgeInput").value.trim(),
+        timenode,
+        is_closed: el("closedInput").value === "1",
+      };
+    };
 
     const api = {
       async login(user, pass) {
@@ -825,20 +1011,49 @@
       el("loginPass").value = "";
     };
 
-    const loadCases = async () => {
+    const clearCases = (msg) => {
+      state.cases = [];
+      state.filtered = [];
+      state.selectedId = "";
+      el("selectedLabel").textContent = "未选中";
+      renderList();
+      if (msg) setStatus(msg, "info");
+    };
+
+    const buildQueryParams = (forceCaseId) => {
+      const params = {};
+
+      const caseId = (forceCaseId || el("filterCaseId").value || "").trim();
+      const name = (el("filterName").value || "").trim();
+      const yf = getYearsFilter();
+
+      // 后端 dis_time 单位为“天”
+      if (yf.years != null) params.dis_time = String(Math.floor(yf.years * 365));
+
+      // 后端支持同时给 case_id + name：先定位案件，再在字段中匹配 name
+      if (caseId) params.case_id = caseId;
+      if (name) params.name = name;
+
+      return params;
+    };
+
+    const loadCases = async (options = {}) => {
       if (USE_MOCK) {
+        // mock 模式：点击搜索就展示全部数据（筛选在前端 applyFilters 中完成）
+        buildQueryParams(options.forceCaseId);
         state.cases = [...mockCases];
-        state.filtered = [...state.cases];
-        renderList();
+        applyFilters();
         setStatus("使用 mock 数据", "info");
         return;
       }
+
+      const params = buildQueryParams(options.forceCaseId);
+
       try {
-        const data = await api.list({});
+        const data = await api.list(params);
         state.cases = data.cases || [];
-        state.filtered = [...state.cases];
-        renderList();
-        setStatus("已从后端拉取案件", "info");
+        applyFilters();
+        setStatus("已从后端拉取查询结果", "info");
       } catch (e) {
         // 最常见原因：后端要求先登录（401），此处给更明确提示
         const msg = (e && e.message) || "获取失败";
@@ -859,10 +1074,10 @@
         await api.login(user, pass);
         state.user = { user, mock: false };
         el("sessionInfo").textContent = `已登录: ${user}`;
-        setStatus("登录成功", "info");
+        setStatus("登录成功：点击搜索加载案件", "info");
         updateLoginUI(true);
-        await loadCases();
-        applyFilters();
+        // 不在登录后自动拉取全部案件
+        clearCases();
       } catch (e) {
         setStatus(e.message, "error");
       }
@@ -882,10 +1097,7 @@
         el("sessionInfo").textContent = "未登录";
         setStatus("已登出", "info");
         updateLoginUI(false);
-        state.cases = [];
-        state.filtered = [];
-        state.selectedId = "";
-        renderList();
+        clearCases();
       } catch (e) {
         setStatus(e.message, "error");
       }
@@ -928,7 +1140,8 @@
       }
       try {
         await api.save(payload);
-        await loadCases();
+        // 保存后仅刷新当前卷宗（不会拉取全量列表）
+        await loadCases({ forceCaseId: payload.case_id });
         selectCase(payload.case_id);
         setStatus("已保存修改", "info");
       } catch (e) {
@@ -944,12 +1157,14 @@
       el("thirdInput").value = "";
       el("assignInput").value = "";
       el("judgeInput").value = "";
-      el("timenodeInput").value = "";
       el("closedInput").value = "0";
+      document.querySelectorAll('input[name="stage"]').forEach((r) => {
+        r.checked = false;
+      });
       state.selectedId = "";
       el("selectedLabel").textContent = "未选中";
-      ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput", "timenodeInput", "closedInput"].forEach(
-        (id) => setFieldInvalid(id, false)
+      ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput", "closedInput"].forEach((id) =>
+        clearFieldInvalid(id)
       );
       renderList();
       setStatus("右侧表单已重置", "info");
@@ -962,15 +1177,41 @@
         el("oldPass").value = "";
         el("newPass").value = "";
         el("confirmPass").value = "";
+      ["oldPass", "newPass", "confirmPass"].forEach((id) => clearFieldInvalid(id));
+    };
+
+    const validatePasswdModal = () => {
+      const oldP = el("oldPass").value;
+      const newP = el("newPass").value;
+      const confP = el("confirmPass").value;
+
+      let ok = true;
+      if (!oldP) {
+        setFieldInvalid("oldPass", true, "旧密码不能为空");
+        ok = false;
+      }
+      if (!newP) {
+        setFieldInvalid("newPass", true, "新密码不能为空");
+        ok = false;
+      }
+      if (!confP) {
+        setFieldInvalid("confirmPass", true, "请再次输入新密码");
+        ok = false;
+      } else if (newP && confP && newP !== confP) {
+        setFieldInvalid("confirmPass", true, "两次新密码输入不一致");
+        ok = false;
+      }
+
+      if (ok) {
+        ["oldPass", "newPass", "confirmPass"].forEach((id) => clearFieldInvalid(id));
+      }
+      return ok;
     };
 
     const handleConfirmPasswd = async () => {
         const oldP = el("oldPass").value;
         const newP = el("newPass").value;
-        const confP = el("confirmPass").value;
-
-        if (!newP) return setStatus("新密码不能为空", "error");
-        if (newP !== confP) return setStatus("两次新密码输入不一致", "error");
+      if (!validatePasswdModal()) return;
 
         if (USE_MOCK) {
             setStatus("密码已修改 (mock)", "info");
@@ -982,20 +1223,71 @@
             setStatus("密码修改成功", "info");
             toggleModal(false);
         } catch (e) {
-            setStatus(e.message, "error");
+          const msg = (e && e.message) || "修改密码失败";
+          setFieldInvalid("oldPass", true, msg === "change password failed" ? "旧密码错误或不满足要求" : msg);
         }
     };
 
     const wireEvents = () => {
-      el("btnSearch").onclick = applyFilters;
+      el("btnSearch").onclick = async () => {
+        await loadCases();
+      };
       el("btnFilterReset").onclick = () => {
         el("filterCaseId").value = "";
         el("filterName").value = "";
-        el("filterYears").value = 0;
-        el("filterYearsLabel").textContent = "不限";
+        el("filterYears").value = "";
+        el("filterClosed").value = "";
+        el("filterYearsLabel").textContent = DEFAULT_YEARS_LABEL;
+        clearCases("筛选条件已重置：点击搜索加载全部案件");
+      };
+
+      el("btnQuickOpen").onclick = () => {
+        el("filterClosed").value = "0";
         applyFilters();
       };
-      el("filterYears").oninput = applyFilters;
+      el("btnQuickClosed").onclick = () => {
+        el("filterClosed").value = "1";
+        applyFilters();
+      };
+
+      // 回车提交搜索（筛选区任意输入框/下拉）
+      ["filterCaseId", "filterName", "filterYears", "filterClosed"].forEach((id) => {
+        el(id).addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            el("btnSearch").click();
+          }
+        });
+      });
+
+      el("filterYears").addEventListener("input", () => {
+        normalizeYearsInput();
+        applyFilters();
+      });
+
+      el("filterClosed").addEventListener("change", () => {
+        applyFilters();
+      });
+
+      // 筛选区：失焦时做一次规整（trim/纠正年份），并应用前端筛选
+      el("filterCaseId").addEventListener("blur", () => {
+        el("filterCaseId").value = (el("filterCaseId").value || "").trim();
+        applyFilters();
+      });
+      el("filterName").addEventListener("blur", () => {
+        el("filterName").value = (el("filterName").value || "").trim();
+        applyFilters();
+      });
+      el("filterYears").addEventListener("blur", () => {
+        normalizeYearsInput();
+        applyFilters();
+      });
+
+      // 密码框：失焦时去掉首尾空白，减少误输导致登录失败
+      el("loginPass").addEventListener("blur", () => {
+        el("loginPass").value = (el("loginPass").value || "").trim();
+      });
+
       el("btnLogin").onclick = handleLogin;
       el("btnLogout").onclick = handleLogout;
       el("btnPasswd").onclick = () => toggleModal(true);
@@ -1005,17 +1297,68 @@
       el("btnSave").onclick = handleSave;
 
       // 右侧表单：离开输入框时校验，非法则就地提示“输入非法”
-      ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput", "timenodeInput"].forEach((id) => {
+      ["caseIdInput", "clientInput", "counterInput", "thirdInput", "assignInput", "judgeInput"].forEach((id) => {
         el(id).addEventListener("blur", () => validateRightField(id));
-        el(id).addEventListener("input", () => setFieldInvalid(id, false));
+        el(id).addEventListener("input", () => clearFieldInvalid(id));
+      });
+
+      // 日期联动校验：格式错误/先后关系错误 → 输入框下方提示
+      const validateDatePair = () => {
+        const a = el("assignInput").value.trim();
+        const j = el("judgeInput").value.trim();
+
+        const ad = a ? parseDateLoose(a) : null;
+        const jd = j ? parseDateLoose(j) : null;
+
+        const t = todayDateObj();
+
+        // 单字段格式提示
+        if (a && !ad) setFieldInvalid("assignInput", true, "日期格式错误，应为 YYYY-M-D 或 YYYY-MM-DD");
+        if (j && !jd) setFieldInvalid("judgeInput", true, "日期格式错误，应为 YYYY-M-D 或 YYYY-MM-DD");
+        if (!a) clearFieldInvalid("assignInput");
+        if (!j) clearFieldInvalid("judgeInput");
+
+        // 单字段范围提示：不得晚于系统时间（禁止未来日期）
+        if (ad && compareDateObj(ad, t) > 0) setFieldInvalid("assignInput", true, "日期不得晚于系统时间");
+        if (jd && compareDateObj(jd, t) > 0) setFieldInvalid("judgeInput", true, "日期不得晚于系统时间");
+
+        // 范围比较：两者都有效时才进行（且均不晚于系统时间）
+        if (a && j && ad && jd && compareDateObj(ad, t) <= 0 && compareDateObj(jd, t) <= 0) {
+          if (compareDateObj(jd, ad) < 0) {
+            setFieldInvalid("judgeInput", true, "结案日期不能早于委托日期");
+            setFieldInvalid("assignInput", true, "委托日期不能晚于结案日期");
+          } else {
+            clearFieldInvalid("assignInput");
+            clearFieldInvalid("judgeInput");
+          }
+        }
+      };
+      ["assignInput", "judgeInput"].forEach((id) => {
+        el(id).addEventListener("input", validateDatePair);
+        el(id).addEventListener("blur", validateDatePair);
+      });
+
+      // 密码弹窗：实时清除错误 + 回车确认、Esc 关闭
+      ["oldPass", "newPass", "confirmPass"].forEach((id) => {
+        el(id).addEventListener("input", () => clearFieldInvalid(id));
+        el(id).addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            el("btnConfirmPasswd").click();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            toggleModal(false);
+          }
+        });
       });
     };
 
     const init = async () => {
       wireEvents();
       initHoverTooltip();
-      await loadCases();
-      applyFilters();
+      normalizeYearsInput();
+      // 初次进入不展示任何案件；登录后点击搜索再加载
+      clearCases("请先登录，然后点击搜索加载案件");
     };
 
     document.addEventListener("DOMContentLoaded", init);

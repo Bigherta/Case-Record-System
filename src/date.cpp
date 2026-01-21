@@ -1,5 +1,7 @@
 #include "../include/date.hpp"
 
+const int month_days[13] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
 Date::Date()
 {
     // 默认日期：用于非法输入回退与初始值

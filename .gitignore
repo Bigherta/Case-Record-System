@@ -10,3 +10,90 @@ data
 Bonus.md
 build
 .cache
+
+# --- 常见忽略项（追加） ---
+# Build / CMake
+/build/
+build/
+bin/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+install_manifest.txt
+
+# Object, archive and binary files
+*.o
+*.obj
+*.lo
+*.la
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+
+# Logs, coverage and profiler
+*.log
+coverage/
+*.gcda
+*.gcno
+*.gcov
+
+# IDEs and editors
+.vscode/
+.idea/
+*.iml
+*.code-workspace
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor temporary files
+*~
+*.swp
+*.swo
+*.bak
+*.tmp
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# Secrets / keys
+*.pem
+*.key
+*.crt
+secrets
+credentials
+
+# Archives / installer outputs
+dist/
+*.zip
+*.tar.gz
+*.7z
+*.msi
+*.pkg
+
+# Project-specific generated/test output (already listed above, keep for clarity)
+TestPoints
+test_cases/
+test_output/
+test_data/
+data/
+.vs
+installer
+out
+server.rc
+CMakePresets.json
+ChatGPTImage.ico
