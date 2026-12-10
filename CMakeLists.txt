@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ArchiveDB VERSION 2.0 LANGUAGES C CXX)
+project(ArchiveDB VERSION 2.0.0 LANGUAGES C CXX)
 option(ARCHIVEDB_BUILD_CLUSTER "Build the Go Raft/DHT voter and cluster integration test" OFF)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

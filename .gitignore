@@ -92,7 +92,6 @@ test_output/
 test_data/
 data/
 .vs
-installer
 out
 server.rc
 CMakePresets.json

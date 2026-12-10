@@ -17,7 +17,9 @@ ctest --test-dir build/release --output-on-failure
 
 依赖 CMake 3.20+、支持 C++20 的编译器和 OpenSSL 开发库。优先使用本机 SQLite 3.35+ 和 nlohmann/json 3.11+ 开发包；未安装时 CMake 将校验过的固定版本下载到构建目录。集成测试使用 Python 3 和 `openssl` 命令；仅构建程序可传 `-DBUILD_TESTING=OFF`。Windows 多配置构建使用 `--config Release`，可执行文件在相应配置目录中，旁边须保留 `web/`。
 
-**提交与运行包**：GitHub Actions 在推送和拉取请求时运行 CTest、三节点 Go 竞态检测和 Chromium 回归。通过后可在该次运行的 Artifacts 下载源码 ZIP、Linux x86-64 运行包和 `SHA256SUMS`。在与构建机兼容的 Linux 上运行 `sha256sum -c SHA256SUMS`，解压 `.tar.gz` 后在 `ArchiveDB/` 中执行 `./server`；`web/` 须与程序相邻，集群用法见 `doc/分布式存储.md`。
+**下载正式版**：在 [GitHub Releases](https://github.com/Bigherta/Case-Record-System/releases) 下载 `App.zip`（Windows x64 安装包和用户须知）、`ArchiveDB-Linux-x86_64.tar.gz`、`ArchiveDB-source.zip` 和覆盖三个包的 `SHA256SUMS`。Windows 解压后运行 `App/CaseDataSystemSetup.exe`，支持直接覆盖安装 v1.0.0。启动开始菜单中的“卷宗数据库管理系统”，再点“打开本机网页”；服务器窗口需保持打开。在与构建机兼容的 Linux 上，下载完整附件后可运行 `sha256sum -c SHA256SUMS`，解压 `.tar.gz` 后在 `ArchiveDB/` 中执行 `./server`。集群用法见 `doc/分布式存储.md`。
+
+**维护者发版**：日常推送、PR 和手动运行只测试并上传 Actions Artifacts。发布时先让 `CMakeLists.txt` 的项目版本与目标版本一致，然后在已通过 CI 的提交打标签，例如 `git tag -a v2.0.0 -m "ArchiveDB 2.0.0"`、`git push origin refs/tags/v2.0.0`。标签工作流重新测试 Linux 和 Windows（含实际安装 v1.0.0、更改密码、写入卷宗、覆盖升级和卸载保留数据），再用这一轮的原始产物创建 Release。发版中断时可重跑失败任务；附件校验完整后才从草稿公开，已发布的版本不覆盖。
 
 在 Linux 本地可从干净检出复现打包（需要 Go 1.22+）：
 
@@ -28,6 +30,8 @@ bash scripts/package.sh build/release dist
 ```
 
 源码 ZIP 的根目录含 `CMakeLists.txt`，内容来自当前 Git 提交；运行包只安装程序、网页和手册。
+
+Windows 本地打包使用与 CI 相同的 MSYS2 UCRT64 工具链及 Inno Setup 6。将上例构建目录改为 `build/windows`，配置时加 `-G Ninja`，构建 Release 后运行 `python scripts/package_windows.py build/windows dist`。脚本收集运行时 DLL、网页与手册，并按 v1 的结构输出 `dist/App.zip`。
 
 `include/validator.hpp` 提供链式参数校验，例如 `expect(level).toBeOneOf(1, 7)`。`Not()` 持续取反，`And`、`Or`、`but` 仅用于连接。`toBe<派生类>()` 通过多态基类引用检查动态类型。正则按整个字符串匹配；在 Windows 等 `wchar_t` 仅 16 位的平台，UTF-32 正则使用 SRELL，CMake 会查找本机头文件，缺失时下载并校验固定版本。
 

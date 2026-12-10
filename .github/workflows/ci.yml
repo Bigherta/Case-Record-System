@@ -51,3 +51,67 @@ jobs:
           name: ArchiveDB-linux-x86_64-${{ github.sha }}
           path: dist/
           if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cluster/go.mod
+          cache-dependency-path: cluster/go.sum
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-python
+      - name: Build the Windows runtime and Inno Setup installer
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DARCHIVEDB_BUILD_CLUSTER=ON
+          cmake --build build/windows --parallel 2
+          python scripts/package_windows.py build/windows dist
+      - name: Test the released ZIP, clean install and in-place upgrade from v1.0.0
+        shell: pwsh
+        run: |
+          $entry = Select-String -Path build/windows/CMakeCache.txt -Pattern '^CMAKE_PROJECT_VERSION:STATIC=(.+)$'
+          $version = $entry.Matches[0].Groups[1].Value
+          python -X utf8 -B tests/windows_installer.py dist/App.zip $version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArchiveDB-windows-x86_64-${{ github.sha }}
+          path: dist/App.zip
+          if-no-files-found: error
+
+  release:
+    needs: [linux, windows]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: release-${{ github.ref }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArchiveDB-linux-x86_64-${{ github.sha }}
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArchiveDB-windows-x86_64-${{ github.sha }}
+          path: dist
+      - name: Verify and publish all four assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh dist
