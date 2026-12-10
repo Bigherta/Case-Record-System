@@ -1,0 +1,53 @@
+name: Test and package
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cluster/go.mod
+          cache-dependency-path: cluster/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev libsqlite3-dev nlohmann-json3-dev
+      - name: Build and test storage, validator, HTTPS and Raft
+        run: |
+          cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DARCHIVEDB_BUILD_CLUSTER=ON
+          cmake --build build/ci --parallel 2 --target verify
+      - name: Check the Go voter and run fault tests with the race detector
+        env:
+          GORACE: halt_on_error=1
+        run: |
+          go -C cluster vet -mod=readonly ./...
+          go -C cluster build -race -mod=readonly -o ../build/ci/archive-node-race .
+          python3 -B tests/cluster.py build/ci/archive-node-race build/ci/server build/ci
+      - name: Package the tested build and sources
+        run: |
+          bash scripts/package.sh build/ci dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          unzip -tq dist/ArchiveDB-source.zip
+          mkdir -p build/ci/unpacked
+          tar -xzf "dist/ArchiveDB-$(uname -s)-$(uname -m).tar.gz" -C build/ci/unpacked
+          build/ci/unpacked/ArchiveDB/archive-node -h
+      - name: Run the Chromium regression against the unpacked server and web assets
+        run: |
+          npm install --prefix build/browser --no-save --package-lock=false playwright@1.56.1
+          build/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          NODE_PATH="$PWD/build/browser/node_modules" node tests/browser.cjs build/ci/unpacked/ArchiveDB/server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArchiveDB-linux-x86_64-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error

@@ -1,717 +1,278 @@
-#include "../include/parser.hpp"
+#include "parser.hpp"
+#include "Token.hpp"
+#include "archive.hpp"
+#include "case.hpp"
+#include "validator.hpp"
 #include <cctype>
-#include <ctime>
-#include <iostream>
-#include <string>
-#include "../include/user.hpp"
+#include <charconv>
+#include <istream>
+#include <ostream>
 
-// 将字符串匹配成对应的枚举类
-TokenType Parser::matchkeyword(const std::string &text) const { return matchTokenType(text); }
+namespace archive
+{
+namespace
+{
+[[noreturn]] void invalid() { throw Failure(400, "invalid command"); }
 
-// 解析一行源码，将输入行分割成tokens
-TokenStream Parser::tokenize(const std::string &line, bool &is_valid) const
+// The original grammar splits on spaces outside double quotes, and treats
+// tabs and unmatched quotes as errors. Keep the quotes for field validation.
+TokenStream tokenize(const std::string &line)
 {
     std::vector<Token> tokens;
-    std::size_t column = 0;
-    while (column < line.size())
+    size_t pos = 0;
+    while (pos < line.size())
     {
-        char ch = line[column];
-
-        // 只允许空白符为空格；多个连续空格等价
-        if (std::isspace(static_cast<unsigned char>(ch)))
+        if (line[pos] == ' ')
         {
-            if (ch != ' ')
-                is_valid = false;
-            ++column;
+            ++pos;
             continue;
         }
-
-        // 提取一个 token：空格分隔，但允许在双引号内包含空格
-        const std::size_t start = column;
-        bool in_quotes = false;
-        std::string text;
-        while (column < line.size())
+        size_t start = pos;
+        bool quoted = false;
+        while (pos < line.size())
         {
-            const char cur = line[column];
-
-            if (cur == '"')
-            {
-                in_quotes = !in_quotes;
-                text.push_back(cur);
-                ++column;
-                continue;
-            }
-
-            if (!in_quotes && cur == ' ')
+            char ch = line[pos];
+            if (!quoted && ch == ' ')
                 break;
-
-            if (std::isspace(static_cast<unsigned char>(cur)) && cur != ' ')
-                is_valid = false;
-
-            text.push_back(cur);
-            ++column;
+            if (ch != ' ' && std::isspace(static_cast<unsigned char>(ch)))
+                invalid();
+            if (ch == '"')
+                quoted = !quoted;
+            ++pos;
         }
-        if (in_quotes)
-            is_valid = false; // 引号未闭合
-
-        TokenType type = matchkeyword(text);
-        if (type == BLANK)
-            type = TEXT;
-        tokens.push_back(Token{type, text, static_cast<int>(start)});
+        if (quoted)
+            invalid();
+        auto text = line.substr(start, pos - start);
+        tokens.push_back({matchTokenType(text), std::move(text), static_cast<int>(start)});
     }
     return TokenStream(std::move(tokens));
 }
-
-bool Parser::isLetterChar(char ch) noexcept { return std::isalpha(static_cast<unsigned char>(ch)); }
-
-bool Parser::isNumberChar(char ch) noexcept
+std::string word(TokenStream &tokens)
 {
-    return (std::isalnum(static_cast<unsigned char>(ch)) && !std::isalpha(static_cast<unsigned char>(ch)));
+    auto token = tokens.get();
+    if (!token)
+        invalid();
+    return token->text;
 }
-
-// 检查字符串是否为有效的整数（不超过int范围）
-bool Parser::isN(std::string str) noexcept
+void end(const TokenStream &tokens)
 {
-    if (str.empty() || str.size() > 10)
-        return false;
-    if (str == "0")
-        return true;
-    if (str[0] < '1' || str[0] > '9')
-        return false;
-    for (char c: str)
-    {
-        if (!std::isdigit(static_cast<unsigned char>(c)))
-        {
-            return false;
-        }
-    }
-    if (str.size() == 10 && str > "2147483647")
-        return false;
-    return true;
+    if (tokens.peek())
+        invalid();
 }
-
-// 检查字符串是否为有效的浮点数
-bool Parser::isD(std::string str) noexcept
+std::pair<std::string, Json> field(const std::string &token)
 {
-    if (str.empty() || str.size() > 13)
-        return false;
-    if (str == "0")
-        return true;
-    if (str[0] == '0')
+    auto eq = token.find('=');
+    if (!token.starts_with('-') || eq == std::string::npos || eq < 2)
+        invalid();
+    auto key = token.substr(1, eq - 1), value = token.substr(eq + 1);
+    bool quoted = value.size() >= 2 && value.front() == '"' && value.back() == '"';
+    if (quoted)
+        value = value.substr(1, value.size() - 2);
+    if ((key == "third_party" || key == "assign_date" || key == "judge_date") &&
+        ((!quoted && value == "null") || (quoted && key == "third_party" && value.empty())))
+        return {key, nullptr};
+    if (value.empty())
+        invalid();
+    if (key == "name" || key == "client" || key == "counterpart" || key == "third_party" || key == "timenode")
     {
-        if (str.size() == 1)
-            return false;
-        if (str[1] != '.')
-            return false;
+        if (!quoted)
+            invalid();
+        return {key, value};
     }
-    std::size_t dot_pos = std::string::npos;
-    for (std::size_t i = 0; i < str.size(); ++i)
+    if (quoted)
+        invalid();
+    if (key == "closed" || key == "is_closed")
     {
-        if (!std::isdigit(static_cast<unsigned char>(str[i])) && str[i] != '.')
-            return false;
-        if (str[i] == '.')
-        {
-            if (i == 0 || i + 1 == str.size())
-                return false;
-            if (dot_pos != std::string::npos)
-                return false;
-            dot_pos = i;
-        }
+        expect(value).toBeOneOf("0", "1");
+        return {"is_closed", value == "1"};
     }
-    return true;
+    if (key != "case_id" && key != "assign_date" && key != "judge_date")
+        invalid();
+    return {key, value};
 }
-
-// 执行指令的主函数
-void Parser::execute(const std::string &line_raw, UserManager &userManager, bool &is_running)
+std::string days(const std::string &text)
 {
-    auto is_valid_visible_ascii_no_quote = [](const std::string &s, std::size_t max_len) -> bool {
-        if (s.empty() || s.size() > max_len)
-            return false;
-        for (unsigned char ch: s)
-        {
-            if (ch < 33 || ch > 126)
-                return false;
-            if (ch == '"')
-                return false;
-        }
-        return true;
-    };
-
-    auto utf8_char_len = [](unsigned char ch) -> int {
-        if ((ch & 0b10000000) == 0)
-            return 1;
-        else if ((ch & 0b11100000) == 0b11000000)
-            return 2;
-        else if ((ch & 0b11110000) == 0b11100000)
-            return 3;
-        else if ((ch & 0b11111000) == 0b11110000)
-            return 4;
+    int n = 0;
+    auto r = std::from_chars(text.data(), text.data() + text.size(), n);
+    if (r.ec != std::errc{} || r.ptr != text.data() + text.size() || n < 0 || text != std::to_string(n))
+        invalid();
+    return text;
+}
+Date display_date(const Json &value)
+{
+    if (value.is_null())
+        return Date();
+    const auto &iso = value.get_ref<const std::string &>();
+    return Date(std::stoi(iso.substr(0, 4)), std::stoi(iso.substr(5, 2)), std::stoi(iso.substr(8)));
+}
+void show(Archive &db, const std::string &token, TokenStream &tokens, std::ostream &out)
+{
+    Json args = Json::object();
+    if (tokens.peek())
+    {
+        auto arg = word(tokens);
+        if (!arg.starts_with('-'))
+            args["dis_time"] = days(arg);
         else
-            return -1;
-    };
-    auto is_hanzi = [](int code) -> bool {
-        return (code >= 0x4E00 && code <= 0x9FFF) || (code >= 0x3400 && code <= 0x4DBF) ||
-               (code >= 0x20000 && code <= 0x2A6DF) || (code >= 0x2A700 && code <= 0x2B73F) ||
-               (code >= 0x2B740 && code <= 0x2B81F) || (code >= 0x2B820 && code <= 0x2CEAF) ||
-               (code >= 0x2CEB0 && code <= 0x2EBEF) || (code >= 0x30000 && code <= 0x3134F) ||
-               (code >= 0x31350 && code <= 0x323AF);
-    };
-    auto is_special = [](int code_point) -> bool {
-        return code_point == 0x00B7 || code_point == 0x2014 || code_point == 0xFF08 || code_point == 0xFF09 ||
-               code_point == 0xFF1A;
-    };
-    auto is_chinese_valid = [&](const std::string &str, std::size_t max_chars) -> bool {
-        if (str.empty())
-            return false;
-        if (str.size() > max_chars * 4)
-            return false;
-        std::size_t column = 0;
-        std::size_t count = 0;
-        while (column < str.size())
         {
-            int char_len = utf8_char_len(static_cast<unsigned char>(str[column]));
-            int code_point;
-            switch (char_len)
+            auto [key, value] = field(arg);
+            if (key != "name" && key != "case_id")
+                invalid();
+            args[key] = value;
+            if (tokens.peek())
             {
-                case 1: {
-                    code_point = static_cast<unsigned char>(str[column]);
-                    if (code_point < 0x0021 || code_point > 0x007E || code_point == 0x0022)
-                        return false;
-                    column++;
-                    break;
-                }
-                case 2: {
-                    if (column + 1 >= str.size())
-                        return false;
-                    unsigned char ch1 = static_cast<unsigned char>(str[column]);
-                    unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
-                    if (ch1 < 0xC2 || ch1 > 0xDF)
-                        return false;
-                    if ((ch2 & 0b11000000) != 0b10000000)
-                        return false;
-                    int x = ch1 & 0b00011111;
-                    int y = ch2 & 0b00111111;
-                    code_point = x * 64 + y;
-                    if (code_point < 0x80)
-                        return false;
-                    if (!is_special(code_point))
-                        return false;
-                    column += 2;
-                    break;
-                }
-                case 3: {
-                    if (column + 2 >= str.size())
-                        return false;
-                    unsigned char ch1 = static_cast<unsigned char>(str[column]);
-                    if (ch1 < 0xE0 || ch1 > 0xEF)
-                        return false;
-                    unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
-                    if ((ch2 & 0b11000000) != 0b10000000)
-                        return false;
-                    unsigned char ch3 = static_cast<unsigned char>(str[column + 2]);
-                    if ((ch3 & 0b11000000) != 0b10000000)
-                        return false;
-                    int x = ch1 & 0b00001111;
-                    int y = ch2 & 0b00111111;
-                    int z = ch3 & 0b00111111;
-                    code_point = x * 4096 + y * 64 + z;
-                    if (code_point < 0x800)
-                        return false;
-                    if (!is_hanzi(code_point) && !is_special(code_point))
-                        return false;
-                    column += 3;
-                    break;
-                }
-                case 4: {
-                    if (column + 3 >= str.size())
-                        return false;
-                    unsigned char ch1 = static_cast<unsigned char>(str[column]);
-                    if (ch1 < 0xF0 || ch1 > 0xF4)
-                        return false;
-                    unsigned char ch2 = static_cast<unsigned char>(str[column + 1]);
-                    if ((ch2 & 0b11000000) != 0b10000000)
-                        return false;
-                    unsigned char ch3 = static_cast<unsigned char>(str[column + 2]);
-                    if ((ch3 & 0b11000000) != 0b10000000)
-                        return false;
-                    unsigned char ch4 = static_cast<unsigned char>(str[column + 3]);
-                    if ((ch4 & 0b11000000) != 0b10000000)
-                        return false;
-                    int x = ch1 & 0b00000111;
-                    int y = ch2 & 0b00111111;
-                    int z = ch3 & 0b00111111;
-                    int w = ch4 & 0b00111111;
-                    code_point = x * 262144 + y * 4096 + z * 64 + w;
-                    if (code_point < 0x10000 || code_point > 0x10FFFF)
-                        return false;
-                    if (!is_hanzi(code_point))
-                        return false;
-                    column += 4;
-                    break;
-                }
-                default:
-                    return false;
+                auto window = days(word(tokens));
+                // The original exact-number lookup ignores a valid time window.
+                if (key == "name")
+                    args["dis_time"] = window;
             }
-            ++count;
-            if (count > max_chars)
-                return false;
         }
-        return true;
-    };
-
-    std::string line = line_raw;
-    if (line.empty())
-        return;
-    while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
-        line.pop_back();
-
-    bool is_valid = true;
-    TokenStream tokens_ = tokenize(line, is_valid);
-    if (!is_valid)
-    {
-        std::cout << "Invalid\n";
-        return;
+        end(tokens);
     }
-    if (tokens_.size() == 0)
-        return;
-    const TokenType cmd = tokens_.get()->type;
-    switch (cmd)
+    auto rows = db.call(token, "show", args).at("cases");
+    if (rows.empty())
+        out << '\n';
+    for (const auto &c : rows)
     {
-        case LOGIN: {
-            // su [User-ID] [Password]
-            if (tokens_.size() != 3)
+        Case printable(c.at("case_id").get<std::string>());
+        printable.set_client(c.at("client"));
+        printable.set_counterpart(c.at("counterpart"));
+        if (!c.at("third_party").is_null())
+            printable.set_third_party(c.at("third_party"));
+        printable.set_assign_date(display_date(c.at("assign_date")));
+        printable.set_judge_date(display_date(c.at("judge_date")));
+        printable.set_timenode(c.at("timenode"));
+        printable.set_is_closed(c.at("is_closed"));
+        out << printable;
+    }
+}
+} // namespace
+
+void run_cli(Archive &db, std::istream &input, std::ostream &out)
+{
+    struct Frame
+    {
+        std::string token;
+        Json selection;
+    };
+    std::vector<Frame> stack;
+    for (std::string line; std::getline(input, line);)
+    {
+        try
+        {
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            auto tokens = tokenize(line);
+            auto cmd = tokens.get();
+            if (!cmd)
+                continue;
+            if (cmd->type == EXIT)
             {
-                std::cout << "Invalid\n";
+                end(tokens);
                 break;
             }
-            const std::string userID_ = tokens_.get()->text;
-            const std::string password_ = tokens_.get()->text;
-            if (!userManager.login(userID_, password_))
+            if (cmd->type == LOGIN)
             {
-                std::cout << "Invalid\n";
+                auto id = word(tokens), pass = word(tokens);
+                end(tokens);
+                stack.push_back({db.login(id, pass).token, nullptr});
+                continue;
             }
-            break;
-        }
-        case LOGOUT: {
-            if (tokens_.size() != 1)
+            if (stack.empty())
+                invalid();
+            auto &current = stack.back();
+            if (cmd->type == LOGOUT)
             {
-                std::cout << "Invalid\n";
-                break;
+                end(tokens);
+                try
+                {
+                    db.call(current.token, "session");
+                }
+                catch (const Failure &e)
+                {
+                    if (e.status == 401)
+                    {
+                        db.logout(current.token);
+                        stack.pop_back();
+                    }
+                    throw;
+                }
+                db.logout(current.token);
+                stack.pop_back();
             }
-            if (!userManager.logout())
+            else if (cmd->type == SELECT)
             {
-                std::cout << "Invalid\n";
-                break;
+                auto id = word(tokens);
+                end(tokens);
+                current.selection = db.call(current.token, "select", {{"case_id", id}});
             }
-            break;
-        }
-        case PASSWD: {
-            // passwd [User-ID] [Current-Password] [New-Password]
-            // passwd [User-ID] [New-Password]    （管理员可不提供旧密码）
-            if (userManager.getCurrentUser().privilegeLevel < 1)
+            else if (cmd->type == MODIFY)
             {
-                std::cout << "Invalid\n";
-                break;
+                if (current.selection.is_null())
+                    invalid();
+                Json args = {{"uid", current.selection.at("uid")},
+                             {"version", current.selection.at("version")}};
+                do
+                {
+                    auto [key, value] = field(word(tokens));
+                    if (key == "name" || args.contains(key))
+                        invalid();
+                    args[key] = std::move(value);
+                } while (tokens.peek());
+                current.selection = db.call(current.token, "update", args);
             }
-            if (tokens_.size() != 3 && tokens_.size() != 4)
+            else if (cmd->type == SHOW)
+                show(db, current.token, tokens, out);
+            else if (cmd->type == PASSWD)
             {
-                std::cout << "Invalid\n";
-                break;
+                auto user = word(tokens), second = word(tokens);
+                if (tokens.peek())
+                {
+                    auto pass = word(tokens);
+                    end(tokens);
+                    db.call(current.token, "passwd",
+                            {{"user", user}, {"old_password", second}, {"new_password", pass}});
+                }
+                else
+                    db.call(current.token, "adminpasswd", {{"user", user}, {"new_password", second}});
             }
-            const std::string userID_ = tokens_.get()->text;
-            std::string cur_Password_;
-            std::string new_Password_;
-            if (tokens_.size() == 4)
+            else if (cmd->text == "snapshot")
             {
-                cur_Password_ = tokens_.get()->text;
-                new_Password_ = tokens_.get()->text;
+                auto action = word(tokens), id = word(tokens);
+                end(tokens);
+                db.call(current.token, "snapshot", {{"action", action}, {"id", id}});
+                if (action == "restore" || action == "merge")
+                    stack.clear();
+            }
+            else if (cmd->text == "useradd")
+            {
+                auto user = word(tokens), pass = word(tokens), level = word(tokens);
+                end(tokens);
+                expect(level).toBeOneOf("1", "7");
+                db.call(current.token, "useradd",
+                        {{"user", user}, {"password", pass}, {"level", level[0] - '0'}});
+            }
+            else if (cmd->text == "userdel")
+            {
+                auto user = word(tokens);
+                end(tokens);
+                db.call(current.token, "userdel", {{"user", user}});
+            }
+            else if (cmd->text == "case" && word(tokens) == "delete")
+            {
+                end(tokens);
+                if (current.selection.is_null())
+                    invalid();
+                db.call(current.token, "delete", current.selection);
+                current.selection = nullptr;
             }
             else
-            {
-                new_Password_ = tokens_.get()->text;
-            }
-
-            if (!userManager.passwd(userID_, cur_Password_, new_Password_))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            break;
+                invalid();
         }
-
-        case SHOW: {
-            // show
-            // show [N]               -> 仅显示最近 N 天内结案(判决)的案件
-            // show -case_id=[ID]
-            // show -name="[Name]" ([dis_time])?
-            if (userManager.getCurrentUser().privilegeLevel < 1)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            if (tokens_.size() == 1)
-            {
-                storage<IdTag> st("case_id");
-                st.Show();
-                break;
-            }
-
-            if (tokens_.size() != 2 && tokens_.size() != 3)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            const std::string arg = tokens_.get()->text;
-            int dis_time = INT_MAX;
-            if (tokens_.size() == 3)
-            {
-                const std::string dis_arg = tokens_.get()->text;
-                if (!Parser::isN(dis_arg))
-                {
-                    std::cout << "Invalid\n";
-                    break;
-                }
-                long long dis = std::stoll(dis_arg);
-                if (dis < 0 || dis > INT_MAX)
-                {
-                    std::cout << "Invalid\n";
-                    break;
-                }
-                dis_time = static_cast<int>(dis);
-            }
-
-            // show [dis_time] 仅允许一个参数
-            if (Parser::isN(arg))
-            {
-                if (tokens_.size() != 2)
-                {
-                    std::cout << "Invalid\n";
-                    break;
-                }
-                long long dis = std::stoll(arg);
-                if (dis < 0 || dis > INT_MAX)
-                {
-                    std::cout << "Invalid\n";
-                    break;
-                }
-                storage<IdTag> st("case_id");
-                st.Show(static_cast<int>(dis));
-                break;
-            }
-
-            // show -case_id=... 或 show -name="..." ([dis_time])?
-            if (arg.empty() || arg[0] != '-')
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            std::size_t eq = arg.find('=');
-            if (eq == std::string::npos || eq <= 1)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            const std::string key = arg.substr(1, eq - 1);
-            std::string raw_value = arg.substr(eq + 1);
-            const bool quoted = (raw_value.size() >= 2 && raw_value.front() == '"' && raw_value.back() == '"');
-            std::string value = raw_value;
-            if (quoted)
-                value = raw_value.substr(1, raw_value.size() - 2);
-
-            // 标准要求：show -name 必须使用双引号包裹
-            if (key == "name" && !quoted)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            // 标准要求：show -case_id 不使用双引号（严格匹配文法）
-            if (key == "case_id" && quoted)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            if (key == "name")
-            {
-                if (!is_chinese_valid(value, 60))
-                {
-                    std::cout << "Invalid\n";
-                    break;
-                }
-                std::vector<Case> all;
-                storage<ClientTag> a(value);
-                storage<CounterTag> b(value);
-                storage<ThirdPartyTag> c(value);
-                a.Collect(all, dis_time);
-                b.Collect(all, dis_time);
-                c.Collect(all, dis_time);
-
-                if (all.empty())
-                {
-                    std::cout << "\n";
-                    break;
-                }
-                std::sort(all.begin(), all.end());
-                all.erase(std::unique(all.begin(), all.end()), all.end());
-                for (auto &cs: all)
-                    std::cout << cs;
-                break;
-            }
-
-            // 仅允许 -case_id 与 -name
-            if (key == "case_id")
-            {
-                if (!is_valid_visible_ascii_no_quote(value, 60))
-                {
-                    std::cout << "Invalid\n";
-                    break;
-                }
-                storage<IdTag> st("case_id");
-                st.SearchId(value);
-                break;
-            }
-            std::cout << "Invalid\n";
-            break;
+        catch (const std::exception &)
+        {
+            out << "Invalid\n";
         }
-        case SELECT: {
-            // select [case_id]
-            if (userManager.getCurrentUser().privilegeLevel < 1 || tokens_.size() != 2)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            const std::string case_id = tokens_.get()->text;
-            if (!is_valid_visible_ascii_no_quote(case_id, 60))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            storage<IdTag> st("case_id");
-            if (!st.Find(case_id))
-            {
-                st.Insert(Case(case_id));
-            }
-            userManager.getSelectedCaseId() = case_id;
-            break;
-        }
-        case MODIFY: {
-            // modify -field=value ... （必须先 select 一个 case）
-            if (userManager.getCurrentUser().privilegeLevel < 1 || !userManager.is_valid_to_getSelectedCaseId() ||
-                userManager.getSelectedCaseId().empty() || tokens_.size() < 2)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            std::string case_id_;
-            std::string client_;
-            std::string counterpart_;
-            std::string third_party_;
-            std::string assign_date_;
-            std::string judge_date_;
-            std::string timenode_;
-            std::string is_closed_;
-
-            bool seen_case_id = false;
-            bool seen_client = false;
-            bool seen_counterpart = false;
-            bool seen_third_party = false;
-            bool seen_assign_date = false;
-            bool seen_judge_date = false;
-            bool seen_timenode = false;
-            bool seen_is_closed = false;
-
-            bool ok = true;
-            while (tokens_.peek() != nullptr)
-            {
-                const std::string text_ = tokens_.get()->text;
-                if (text_.empty() || text_[0] != '-')
-                {
-                    ok = false;
-                    break;
-                }
-                std::size_t eq = text_.find('=');
-                if (eq == std::string::npos || eq <= 1)
-                {
-                    ok = false;
-                    break;
-                }
-                const std::string key = text_.substr(1, eq - 1);
-                std::string raw_value = text_.substr(eq + 1);
-                const bool quoted = (raw_value.size() >= 2 && raw_value.front() == '"' && raw_value.back() == '"');
-                std::string value = raw_value;
-                if (quoted)
-                    value = raw_value.substr(1, raw_value.size() - 2);
-
-                // 标准要求：字段值不能为空
-                if (value.empty())
-                {
-                    ok = false;
-                    break;
-                }
-
-                const TokenType field = matchkeyword(key);
-                switch (field)
-                {
-                    case CASE_ID:
-                        if (seen_case_id)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_case_id = true;
-                        // 标准要求：-case_id 不使用双引号
-                        if (quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        case_id_ = value;
-                        break;
-                    case CLIENT:
-                        if (seen_client)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_client = true;
-                        // 标准要求：-client 必须使用双引号包裹
-                        if (!quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        client_ = value;
-                        break;
-                    case COUNTERPART:
-                        if (seen_counterpart)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_counterpart = true;
-                        if (!quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        counterpart_ = value;
-                        break;
-                    case THIRD_PARTY:
-                        if (seen_third_party)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_third_party = true;
-                        if (!quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        third_party_ = value;
-                        break;
-                    case ASSIGN_DATE:
-                        if (seen_assign_date)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_assign_date = true;
-                        // 日期按标准为 yyyy-m-d / yyyy-mm-dd，不加引号
-                        if (quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        assign_date_ = value;
-                        break;
-                    case JUDGE_DATE:
-                        if (seen_judge_date)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_judge_date = true;
-                        if (quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        judge_date_ = value;
-                        break;
-                    case TIMENODE:
-                        if (seen_timenode)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_timenode = true;
-                        if (!quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        timenode_ = value;
-                        break;
-                    case IS_CLOSED:
-                        if (seen_is_closed)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        seen_is_closed = true;
-                        // 0/1 不加引号
-                        if (quoted)
-                        {
-                            ok = false;
-                            break;
-                        }
-                        is_closed_ = value;
-                        break;
-                    default:
-                        ok = false;
-                        break;
-                }
-                if (!ok)
-                    break;
-            }
-
-            if (!ok)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            const std::string selected = userManager.getSelectedCaseId();
-            if (!storage<IdTag>::modify_case(case_id_, client_, counterpart_, third_party_, assign_date_, judge_date_,
-                                             timenode_, is_closed_, selected))
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-
-            if (!case_id_.empty())
-                userManager.getSelectedCaseId() = case_id_;
-            break;
-        }
-        case EXIT: {
-            if (tokens_.size() != 1)
-            {
-                std::cout << "Invalid\n";
-                break;
-            }
-            userManager.exit();
-            is_running = false;
-            return;
-        }
-        case TEXT:
-            std::cout << "Invalid\n";
-            break;
-        default:
-            break;
     }
 }
+} // namespace archive

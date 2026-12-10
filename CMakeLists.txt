@@ -1,79 +1,141 @@
-cmake_minimum_required(VERSION 3.10)
-
-project(ArchiveDB
-  VERSION 1.0
-  LANGUAGES CXX
-)
-
+cmake_minimum_required(VERSION 3.20)
+project(ArchiveDB VERSION 2.0 LANGUAGES C CXX)
+option(ARCHIVEDB_BUILD_CLUSTER "Build the Go Raft/DHT voter and cluster integration test" OFF)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-# Helpful for VS Code tooling
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-set(ARCHIVEDB_HEADERS
-  include/case.hpp
-  include/date.hpp
-  include/parser.hpp
-  include/storage.hpp
-  include/Token.hpp
-  include/user.hpp
-)
-
-add_executable(server
-  src/http_server.cpp
-  src/user.cpp
-  src/case.cpp
-  src/date.cpp
-  ${ARCHIVEDB_HEADERS}
-)
-
-target_include_directories(server
-  PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/web
-)
-
-if (UNIX)
-  target_link_libraries(server PRIVATE pthread)
+find_package(Threads REQUIRED)
+find_package(OpenSSL REQUIRED)
+find_package(SQLite3 3.35 QUIET)
+if(NOT SQLite3_FOUND)
+  if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+  endif()
+  include(FetchContent)
+  FetchContent_Declare(sqlite_src
+    URL https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip
+    URL_HASH SHA256=1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032)
+  FetchContent_MakeAvailable(sqlite_src)
+  add_library(archive_sqlite STATIC "${sqlite_src_SOURCE_DIR}/sqlite3.c")
+  target_include_directories(archive_sqlite PUBLIC "${sqlite_src_SOURCE_DIR}")
+  target_link_libraries(archive_sqlite PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+  add_library(SQLite::SQLite3 ALIAS archive_sqlite)
 endif()
-
-# On Windows, build the HTTP server as a GUI subsystem app (no console window).
-# http_server.cpp provides a WinMain wrapper that forwards to the normal server entry.
-if (WIN32)
-  set_target_properties(server PROPERTIES WIN32_EXECUTABLE TRUE)
-  # Embed the application icon for Windows builds.
-  # server.rc references ChatGPTImage.ico at project root.
-  target_sources(server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/server.rc)
+find_package(nlohmann_json 3.11 QUIET)
+if(NOT nlohmann_json_FOUND)
+  set(json_inc "${CMAKE_CURRENT_BINARY_DIR}/_deps/json/include")
+  file(MAKE_DIRECTORY "${json_inc}/nlohmann")
+  file(DOWNLOAD
+    https://raw.githubusercontent.com/nlohmann/json/v3.11.3/single_include/nlohmann/json.hpp
+    "${json_inc}/nlohmann/json.hpp" TLS_VERIFY ON
+    EXPECTED_HASH SHA256=9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6)
+  add_library(archive_json INTERFACE)
+  target_include_directories(archive_json INTERFACE "${json_inc}")
+  add_library(nlohmann_json::nlohmann_json ALIAS archive_json)
 endif()
-
-# Copy static web assets next to the server binary for easy Release packaging
-add_custom_command(TARGET server POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/web
-          $<TARGET_FILE_DIR:server>/web
-  COMMENT "Copying web assets to server output directory"
-)
-
-# Copy the application icon next to the server binary (useful for Release packaging)
-add_custom_command(TARGET server POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          ${CMAKE_CURRENT_SOURCE_DIR}/ChatGPTImage.ico
-          $<TARGET_FILE_DIR:server>/ChatGPTImage.ico
-  COMMENT "Copying ChatGPTImage.ico to server output directory"
-)
-
-# Reasonable warnings (kept minimal to avoid breaking OJ builds)
-if (MSVC)
-  target_compile_options(server PRIVATE /W4 /utf-8)
+add_library(archive_validator INTERFACE)
+target_include_directories(archive_validator INTERFACE include)
+include(CheckCXXSourceCompiles)
+check_cxx_source_compiles("#include <cwchar>
+static_assert(WCHAR_MAX >= 0x10ffff);
+int main() {}" ARCHIVE_WCHAR_COVERS_UNICODE)
+if(NOT ARCHIVE_WCHAR_COVERS_UNICODE)
+  # The standard wide regex engine cannot represent a UTF-32 code unit on these targets.
+  find_path(SRELL_INCLUDE_DIR srell.hpp)
+  if(NOT SRELL_INCLUDE_DIR)
+    set(SRELL_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/srell/include")
+    file(MAKE_DIRECTORY "${SRELL_INCLUDE_DIR}")
+    file(DOWNLOAD
+      https://raw.githubusercontent.com/data-man/SRELL/c88f138cc08297bff24659ab799da6735650f14e/single-header/srell.hpp
+      "${SRELL_INCLUDE_DIR}/srell.hpp" TLS_VERIFY ON
+      EXPECTED_HASH SHA256=e04e8f625daabba7628a6e33811f0aa703e78f14f5452a0d1e315b4d3f6e7801)
+  endif()
+  target_include_directories(archive_validator SYSTEM INTERFACE "${SRELL_INCLUDE_DIR}")
+endif()
+if(SQLite3_FOUND)
+  set(CMAKE_REQUIRED_LIBRARIES SQLite::SQLite3)
+  check_cxx_source_compiles("#include <sqlite3.h>
+int main() { sqlite3_int64 n; auto p = sqlite3_serialize(nullptr,\"main\",&n,0);
+return sqlite3_deserialize(nullptr,\"main\",p,n,n,0); }" ARCHIVE_SQLITE_IMAGES)
+  unset(CMAKE_REQUIRED_LIBRARIES)
 else()
-  target_compile_options(server PRIVATE -Wall -Wextra -Wpedantic)
+  set(ARCHIVE_SQLITE_IMAGES TRUE)
 endif()
-
-# Convenience target: run the repo verification script
-add_custom_target(verify
-  COMMAND ${CMAKE_COMMAND} -E env bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_full_verify.sh
-  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  USES_TERMINAL
-)
+add_library(archive src/page_store.cpp src/archive.cpp src/cluster_client.cpp src/credential_proofs.cpp src/legacy.cpp)
+target_include_directories(archive PUBLIC include)
+target_link_libraries(archive PUBLIC SQLite::SQLite3 nlohmann_json::nlohmann_json OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+target_link_libraries(archive PUBLIC archive_validator)
+target_compile_definitions(archive PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
+if(ARCHIVE_SQLITE_IMAGES)
+  target_compile_definitions(archive PRIVATE ARCHIVE_SQLITE_IMAGES)
+elseif(ARCHIVEDB_BUILD_CLUSTER)
+  message(FATAL_ERROR "Cluster mode requires SQLite with serialize/deserialize (or -DCMAKE_DISABLE_FIND_PACKAGE_SQLite3=ON)")
+endif()
+add_executable(server src/http_server.cpp src/parser.cpp src/Token.cpp src/case.cpp src/date.cpp)
+target_compile_definitions(server PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
+target_link_libraries(server PRIVATE archive OpenSSL::SSL)
+if(WIN32)
+  target_link_libraries(archive PUBLIC ws2_32 crypt32)
+endif()
+foreach(target archive server)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /utf-8)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+endforeach()
+add_custom_target(web_assets
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/web" "$<TARGET_FILE_DIR:server>/web"
+  VERBATIM)
+add_dependencies(server web_assets)
+install(TARGETS server RUNTIME DESTINATION .)
+install(FILES web/mainwindow.html web/workbench.css DESTINATION web)
+install(FILES README.md DESTINATION .)
+install(FILES doc/用户须知.md doc/分布式存储.md DESTINATION doc)
+if(ARCHIVEDB_BUILD_CLUSTER)
+  find_program(GO_EXECUTABLE go REQUIRED)
+  set(node_exe "${CMAKE_CURRENT_BINARY_DIR}/archive-node${CMAKE_EXECUTABLE_SUFFIX}")
+  add_custom_command(OUTPUT "${node_exe}"
+    COMMAND "${CMAKE_COMMAND}" -E env GOWORK=off "${GO_EXECUTABLE}" build -mod=readonly -o "${node_exe}" .
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/cluster"
+    DEPENDS cluster/go.mod cluster/go.sum cluster/main.go cluster/network.go cluster/catalog.go cluster/service.go cluster/delta.go
+    VERBATIM)
+  add_custom_target(cluster_node ALL DEPENDS "${node_exe}")
+  install(PROGRAMS "${node_exe}" DESTINATION .)
+endif()
+include(CTest)
+if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  add_executable(storage_test tests/storage_test.cpp)
+  target_link_libraries(storage_test PRIVATE archive)
+  add_test(NAME storage COMMAND storage_test "${CMAKE_CURRENT_BINARY_DIR}/storage-test")
+  add_executable(validator_test tests/validator_test.cpp)
+  target_link_libraries(validator_test PRIVATE archive_validator)
+  add_test(NAME validator COMMAND validator_test)
+  add_test(NAME integration COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py"
+    "$<TARGET_FILE:server>" "${CMAKE_CURRENT_BINARY_DIR}")
+  add_custom_target(verify COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
+    DEPENDS server storage_test validator_test)
+  if(ARCHIVEDB_BUILD_CLUSTER)
+    set(ARCHIVEDB_PPCA_RAFT "" CACHE PATH "Optional PPCA/Raft checkout containing src/porcupine")
+    if(ARCHIVEDB_PPCA_RAFT)
+      set(history_checker "${CMAKE_CURRENT_BINARY_DIR}/ppca-history${CMAKE_EXECUTABLE_SUFFIX}")
+      file(GLOB checker_sources CONFIGURE_DEPENDS "${ARCHIVEDB_PPCA_RAFT}/src/porcupine/*.go")
+      if(NOT checker_sources)
+        message(FATAL_ERROR "ARCHIVEDB_PPCA_RAFT must contain src/porcupine")
+      endif()
+      add_custom_command(OUTPUT "${history_checker}"
+        COMMAND "${CMAKE_COMMAND}" -E env GOWORK=off "${GO_EXECUTABLE}" build -mod=readonly
+          -o "${history_checker}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ppca_history.go"
+        WORKING_DIRECTORY "${ARCHIVEDB_PPCA_RAFT}/src"
+        DEPENDS tests/ppca_history.go ${checker_sources} VERBATIM)
+      add_custom_target(cluster_history_checker ALL DEPENDS "${history_checker}")
+      add_dependencies(verify cluster_history_checker)
+    endif()
+    add_test(NAME cluster COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster.py"
+      "${node_exe}" "$<TARGET_FILE:server>" "${CMAKE_CURRENT_BINARY_DIR}" ${history_checker})
+    set_tests_properties(cluster PROPERTIES TIMEOUT 180)
+    add_dependencies(verify cluster_node)
+  endif()
+endif()
