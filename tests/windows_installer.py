@@ -41,6 +41,15 @@ def setup(exe, *args):
                    check=True, timeout=120)
 
 
+def uninstall():
+    # Use the same command as Windows Apps & features; Inno may change the
+    # uninstaller's filename on upgrade, even when the install path is reused.
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, UNINSTALL, 0,
+                        winreg.KEY_READ | winreg.KEY_WOW64_32KEY) as entry:
+        command = winreg.QueryValueEx(entry, "UninstallString")[0]
+    subprocess.run(command + " /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", check=True, timeout=120)
+
+
 def unpack(archive, dest):
     with zipfile.ZipFile(archive) as z:
         assert {i.filename for i in z.infolist() if not i.is_dir()} == {
@@ -107,7 +116,7 @@ def exercise(archive, version, temp):
         assert api("POST", "login", {"user": "root", "password": "Fresh7421"})["ok"]
         assert not api("GET", "cases")["cases"]
     subprocess.run([directory / "archive-node.exe", "-h"], env=env, check=True, timeout=10)
-    setup(directory / "unins000.exe")
+    uninstall()
     assert not installed()
     print("Clean install: shipped server, web UI, voter and login work without the build toolchain.", flush=True)
 
@@ -132,7 +141,7 @@ def exercise(archive, version, temp):
         assert api("POST", "login", login)["ok"]
         cases = api("GET", "cases?case_id=" + case_id)["cases"]
         assert len(cases) == 1 and cases[0]["client"] == "张三" and cases[0]["uid"]
-    setup(directory / "unins000.exe")
+    uninstall()
     assert not installed() and (folder / "archive.db").is_file()
     assert all((folder / name).read_bytes() == content for name, content in legacy.items())
     print("v1.0.0 upgrade: reused installation and uninstall identity; changed password and case survived; "
